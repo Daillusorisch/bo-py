@@ -1,0 +1,50 @@
+# Fluid model test — proton-electron plasma
+# Based on bo-matlab/output/fhmm/
+
+[simulation]
+iem = 3           # fluid model
+B0 = 1.0e-7       # 100 nT
+sp = 0
+iout = 0
+ipa = 1
+ipb = 1
+iloga = false
+ilogb = false
+pa_range = [0.01, 0.09, 0.01]
+pb_range = [0.0, 0.0, 1.0]
+savepath = "output/fhmm_test/"
+munit = "mp"
+
+# Fluid-specific: polytrope exponents
+gamma0_para = 2.0
+gamma0_perp = 2.0
+
+[[species]]
+q = 1.0
+m = 1.0
+n = 0.36e8
+Tz = 248.38
+Tp = 248.38
+alpha = 1.0
+Delta = 1.0
+vdz = 0.0
+vdx = 0.0
+vdy = 0.0
+vdr = 0.0
+nu = 0.0
+magnetized = 1
+
+[[species]]
+q = -1.0
+m = 0.0005447
+n = 0.36e8
+Tz = 1.0
+Tp = 1.0
+alpha = 1.0
+Delta = 1.0
+vdz = 0.0
+vdx = 0.0
+vdy = 0.0
+vdr = 0.0
+nu = 0.0
+magnetized = 1

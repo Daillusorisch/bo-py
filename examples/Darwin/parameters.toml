@@ -1,0 +1,46 @@
+# Darwin model example
+[simulation]
+iem = 2
+B0 = 8.247e-6
+N = 1
+J = 8
+sp = 0
+iout = 0
+ipa = 1
+ipb = 1
+iloga = false
+ilogb = false
+pa_range = [0.01, 0.02, 0.01]
+pb_range = [0.0, 0.0, 1.0]
+savepath = "output/darwin/"
+munit = "mp"
+
+[[species]]
+q = 1.0
+m = 1.0
+n = 0.9e6
+Tz = 100.0
+Tp = 100.0
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = 0
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 1
+
+[[species]]
+q = -1.0
+m = 0.0005447
+n = 0.9e6
+Tz = 100.0
+Tp = 100.0
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = 0
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 1

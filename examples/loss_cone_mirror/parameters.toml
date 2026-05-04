@@ -1,0 +1,46 @@
+# Loss cone mirror example
+[simulation]
+iem = 1
+B0 = 1.0e-7
+N = 3
+J = 8
+sp = 0
+iout = 0
+ipa = 1
+ipb = 1
+iloga = false
+ilogb = false
+pa_range = [0.01, 0.02, 0.01]
+pb_range = [0.0, 0.0, 1.0]
+savepath = "output/losscone/"
+munit = "mp"
+
+[[species]]
+q = 1.0
+m = 1.0
+n = 1.1e6
+Tz = 2383.3
+Tp = 4340.6
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = 0
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 1
+
+[[species]]
+q = -1.0
+m = 0.0005447
+n = 1.1e6
+Tz = 348.0
+Tp = 458.3
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = 0
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 1

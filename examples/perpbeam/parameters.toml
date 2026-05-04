@@ -1,0 +1,46 @@
+# Perp beam example
+[simulation]
+iem = 1
+B0 = 7.0e-9
+N = 3
+J = 8
+sp = 0
+iout = 0
+ipa = 1
+ipb = 1
+iloga = false
+ilogb = false
+pa_range = [0.01, 0.02, 0.01]
+pb_range = [0.0, 0.0, 1.0]
+savepath = "output/perpbeam/"
+munit = "mp"
+
+[[species]]
+q = -1.0
+m = 0.0005447
+n = 0.9e6
+Tz = 1.0
+Tp = 1.0
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = 0
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 1
+
+[[species]]
+q = -1.0
+m = 0.0005447
+n = 0.1e6
+Tz = 1.0
+Tp = 1.0
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = 0.0098913
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 1
