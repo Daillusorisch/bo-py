@@ -12,7 +12,8 @@ from pathlib import Path
 
 from bo.config.io import load_config
 from bo.config.normalize import compute_normalization
-from bo.config.constants import KB, QE, C2, EPSILON0, MU0
+from bo.config import constants as consts
+from bo.config.constants import KB, QE
 from bo.physics.species import compute_species
 from bo.physics.losscone import compute_losscone_params
 from bo.physics.fluid import compute_fluid_params

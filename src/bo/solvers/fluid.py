@@ -11,7 +11,7 @@ Reference: bo_fluid_matrix.m
 import numpy as np
 from scipy.sparse import lil_matrix, csr_matrix
 
-from bo.config.constants import C2, EPSILON0
+from bo.config import constants
 
 
 def build_fluid_matrix(
@@ -115,20 +115,20 @@ def build_fluid_matrix(
         )
 
         # dE ~ n
-        M[SJ + 0, ind] = -1j * qs_SI * sp["vdsx_SI"] / EPSILON0
-        M[SJ + 1, ind] = -1j * qs_SI * sp["vdsy_SI"] / EPSILON0
-        M[SJ + 2, ind] = -1j * qs_SI * sp["vdsz_SI"] / EPSILON0
+        M[SJ + 0, ind] = -1j * qs_SI * sp["vdsx_SI"] / constants.EPSILON0
+        M[SJ + 1, ind] = -1j * qs_SI * sp["vdsy_SI"] / constants.EPSILON0
+        M[SJ + 2, ind] = -1j * qs_SI * sp["vdsz_SI"] / constants.EPSILON0
 
         # dE ~ v
-        M[SJ + 0, ind + 1] = -1j * qs_SI * ns0 / EPSILON0
-        M[SJ + 1, ind + 2] = -1j * qs_SI * ns0 / EPSILON0
-        M[SJ + 2, ind + 3] = -1j * qs_SI * ns0 / EPSILON0
+        M[SJ + 0, ind + 1] = -1j * qs_SI * ns0 / constants.EPSILON0
+        M[SJ + 1, ind + 2] = -1j * qs_SI * ns0 / constants.EPSILON0
+        M[SJ + 2, ind + 3] = -1j * qs_SI * ns0 / constants.EPSILON0
 
     # E(B) — Ampere coupling
-    M[SJ + 0, SJ + 4] = C2 * kz
-    M[SJ + 1, SJ + 3] = -C2 * kz
-    M[SJ + 1, SJ + 5] = C2 * kx
-    M[SJ + 2, SJ + 4] = -C2 * kx
+    M[SJ + 0, SJ + 4] = constants.C2 * kz
+    M[SJ + 1, SJ + 3] = -constants.C2 * kz
+    M[SJ + 1, SJ + 5] = constants.C2 * kx
+    M[SJ + 2, SJ + 4] = -constants.C2 * kx
 
     # B(E) — Faraday coupling
     M[SJ + 3, SJ + 1] = -kz

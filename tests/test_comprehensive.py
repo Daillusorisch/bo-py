@@ -1,7 +1,8 @@
 """Comprehensive verification: all BO examples against MATLAB reference."""
 import numpy as np
 from bo.config.io import load_config
-from bo.config.constants import KB, C2
+from bo.config import constants
+from bo.config.constants import reset_to_si
 from bo.config.normalize import compute_normalization
 from bo.physics.species import compute_species
 from bo.physics.losscone import compute_losscone_params
@@ -11,16 +12,14 @@ from bo.solvers.es3d import build_es3d_matrix
 from bo.solvers.fluid import build_fluid_matrix
 
 
-def verify_case(name, config_path, matlab_kwout, norm_mode, k_idx=0, theta_deg=0):
-    """Verify a single case against MATLAB reference.
-
-    Returns True if passed, False if failed.
-    """
+def verify_case(name, config_path, matlab_kwout, norm_mode, k_idx=0, theta_deg=0, ion_indices=None):
+    """Verify a single case against MATLAB reference."""
+    reset_to_si()
     sim = load_config(config_path)
     species_data = compute_species(sim.species, sim.B0, sim.munit)
     S = len(species_data)
 
-    norm = compute_normalization(species_data, norm_mode)
+    norm = compute_normalization(species_data, norm_mode, ion_species_indices=ion_indices)
     wn = norm["wn"]
     kn = norm["kn"]
 
@@ -30,7 +29,7 @@ def verify_case(name, config_path, matlab_kwout, norm_mode, k_idx=0, theta_deg=0
     ms_arr = np.array([sp["ms_SI"] for sp in species_data])
     vdsr = np.array([sp["vdsr_SI"] for sp in species_data])
     wcs_arr = np.array([sp["wcs"] for sp in species_data])
-    lc = compute_losscone_params(alphas, Deltas, Tps, ms_arr, vdsr, wcs_arr, KB)
+    lc = compute_losscone_params(alphas, Deltas, Tps, ms_arr, vdsr, wcs_arr, constants.KB)
     Tzs_arr = np.array([sp["Tzs_SI"] for sp in species_data])
     lc["lmdTab"] = Tzs_arr[np.newaxis, :] / lc["Tpsab"]
 
@@ -131,14 +130,14 @@ results["loss_cone (EM3D)"] = verify_case(
 # 5. perpbeam (SKIP - empty MATLAB file)
 print("  perpbeam: SKIP (empty MATLAB output file)")
 
-# 6. ringbeam (EM3D, vdr≠0) — needs ring beam integrals
+# 6. ringbeam (EM3D, vdr!=0, theta=40)
 results["ringbeam (EM3D)"] = verify_case(
     "ringbeam", "examples/ringbeam/parameters.toml",
     "bo-matlab/examples/ver1/ringbeam_Umeda12/bo_kwout_iem=1_J=8_N=8.txt",
-    "lambdaD_total", 0)
+    "lambdaD_total", 0, theta_deg=40)
 
-# 7. Darwin (iem=2, Darwin model)
-results["Darwin (EM3D iem=1)"] = verify_case(
+# 7. Darwin (iem=1 for ref, iem=2 for Darwin)
+results["Darwin EM3D"] = verify_case(
     "Darwin", "examples/Darwin/parameters.toml",
     "bo-matlab/examples/ver1/Darwin/bo_kwout_iem=1_J=8_N=1.txt",
     "wc_kn", 0)
@@ -149,8 +148,11 @@ results["es3d_losscone (ES3D)"] = verify_case(
     "bo-matlab/examples/ver1/es3d_losscone/bo_kwout_iem=0_J=8_N=4.txt",
     "lambdaD1", 0)
 
-# 9. Muschietti17 (SKIP - requires normalized units system)
-print("  Muschietti17: SKIP (requires normalized units, not yet supported)")
+# 9. Muschietti17 (EM3D, mixed mag/unmag, normalized units, theta=50)
+results["Muschietti17"] = verify_case(
+    "Muschietti17", "examples/Muschietti17/parameters.toml",
+    "bo-matlab/examples/ver1/Muschietti17/bo_kwout_iem=1_J=8_N=3.txt",
+    "wpi_kn", 0, theta_deg=50, ion_indices=[0, 1])
 
 # 10. fluid (iem=3, multi-fluid EM)
 results["fluid (FLUID)"] = verify_case(

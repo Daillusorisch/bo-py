@@ -7,7 +7,7 @@ mirroring MATLAB bo_kernel.m lines 145-365.
 
 import numpy as np
 
-from bo.config.constants import C2, EPSILON0, MU0
+from bo.config import constants
 
 
 def compute_polarization(
@@ -78,13 +78,13 @@ def compute_polarization(
     dEys = dEy * np.conj(dEy)
     dEzs = dEz * np.conj(dEz)
     dEs = dExs + dEys + dEzs
-    dUE = 0.5 * dEs * EPSILON0 * 0.5
+    dUE = 0.5 * dEs * constants.EPSILON0 * 0.5
 
     dBxs = dBx * np.conj(dBx)
     dBys = dBy * np.conj(dBy)
     dBzs = dBz * np.conj(dBz)
     dBs = dBxs + dBys + dBzs
-    dUB = 0.5 * dBs / MU0 * 0.5
+    dUB = 0.5 * dBs / constants.MU0 * 0.5
 
     # k·E and k×E fractions
     k = np.sqrt(kx**2 + kz**2)
@@ -136,9 +136,9 @@ def compute_polarization(
             idx_z = idx_x + 2 * SNJ1
 
             # For now, use simplified version - sum over the range
-            dJsx[s] = -np.sum(dV[idx_x : idx_x_end + 1]) * (1j * EPSILON0)
-            dJsy[s] = -np.sum(dV[idx_y : idx_y_end + 1]) * (1j * EPSILON0)
-            dJsz[s] = -np.sum(dV[idx_z : idx_z_end + 1]) * (1j * EPSILON0)
+            dJsx[s] = -np.sum(dV[idx_x : idx_x_end + 1]) * (1j * constants.EPSILON0)
+            dJsy[s] = -np.sum(dV[idx_y : idx_y_end + 1]) * (1j * constants.EPSILON0)
+            dJsz[s] = -np.sum(dV[idx_z : idx_z_end + 1]) * (1j * constants.EPSILON0)
 
         # dns, dvs from dJs
         for s in range(S):

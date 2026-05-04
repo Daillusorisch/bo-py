@@ -11,7 +11,7 @@ import numpy as np
 from numpy import sqrt
 
 from bo.config.params import SpeciesParams
-from bo.config.constants import C2, EPSILON0, MU0, KB
+from bo.config import constants
 
 
 def compute_species(
@@ -68,42 +68,42 @@ def compute_species(
     # Convert to SI
     qs_SI = qs * (1.60217662e-19)
     ms_SI = ms * munit
-    Tzs_SI = Tzs * (1.60217662e-19) / KB
-    Tps_SI = Tps * (1.60217662e-19) / KB
-    vdsz_SI = vdsz * sqrt(C2)
-    vdsx_SI = vdsx * sqrt(C2)
-    vdsy_SI = vdsy * sqrt(C2)
-    vdsr_SI = vdsr * sqrt(C2)
+    Tzs_SI = Tzs * (1.60217662e-19) / constants.KB
+    Tps_SI = Tps * (1.60217662e-19) / constants.KB
+    vdsz_SI = vdsz * sqrt(constants.C2)
+    vdsx_SI = vdsx * sqrt(constants.C2)
+    vdsy_SI = vdsy * sqrt(constants.C2)
+    vdsr_SI = vdsr * sqrt(constants.C2)
 
     # Derived quantities
-    vtzs = sqrt(2.0 * KB * Tzs_SI / ms_SI)
-    vtps = sqrt(2.0 * KB * Tps_SI / ms_SI)
-    lambdaDs = sqrt(EPSILON0 * KB * Tzs_SI / (ns * qs_SI**2))
+    vtzs = sqrt(2.0 * constants.KB * Tzs_SI / ms_SI)
+    vtps = sqrt(2.0 * constants.KB * Tps_SI / ms_SI)
+    lambdaDs = sqrt(constants.EPSILON0 * constants.KB * Tzs_SI / (ns * qs_SI**2))
     kDs = 1.0 / lambdaDs
-    wps = sqrt(ns * qs_SI**2 / ms_SI / EPSILON0)
+    wps = sqrt(ns * qs_SI**2 / ms_SI / constants.EPSILON0)
     wcs = B0 * qs_SI / ms_SI
     with np.errstate(divide="ignore", invalid="ignore"):
-        rhocs = np.where(wcs != 0.0, sqrt(KB * Tps_SI / ms_SI) / wcs, 0.0)
+        rhocs = np.where(wcs != 0.0, sqrt(constants.KB * Tps_SI / ms_SI) / wcs, 0.0)
 
     # Beta values
     betasz = np.zeros(S, dtype=float)
     betasp = np.zeros(S, dtype=float)
     if B0 != 0.0:
-        betasz = 2.0 * MU0 * KB * ns * Tzs_SI / (B0**2)
-        betasp = 2.0 * MU0 * KB * ns * Tps_SI / (B0**2)
+        betasz = 2.0 * constants.MU0 * constants.KB * ns * Tzs_SI / (B0**2)
+        betasp = 2.0 * constants.MU0 * constants.KB * ns * Tps_SI / (B0**2)
 
     # Alfven speed
     total_rhom = np.sum(ms_SI * ns)
     vA = 0.0
     if total_rhom > 0.0:
-        vA = B0 / sqrt(MU0 * total_rhom)
+        vA = B0 / sqrt(constants.MU0 * total_rhom)
 
     rhoms = ms_SI * ns
-    Psz = KB * ns * Tzs_SI
-    Psp = KB * ns * Tps_SI
+    Psz = constants.KB * ns * Tzs_SI
+    Psp = constants.KB * ns * Tps_SI
     cAs = np.zeros(S, dtype=float)
     with np.errstate(divide="ignore", invalid="ignore"):
-        cAs = B0 / sqrt(MU0 * ms_SI * ns)
+        cAs = B0 / sqrt(constants.MU0 * ms_SI * ns)
 
     lmdT = Tzs_SI / Tps_SI
 

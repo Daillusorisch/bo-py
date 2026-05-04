@@ -13,7 +13,7 @@ from scipy.sparse import lil_matrix, csr_matrix, eye as speye
 
 from bo.utils.jpole import get_jpole_coeffs
 from bo.utils.integrals import funAn, funBn, funCn
-from bo.config.constants import C2, EPSILON0
+from bo.config import constants
 
 
 def build_em3d_matrix(
@@ -332,10 +332,10 @@ def build_em3d_matrix(
     B_z = SNJ3 + 5
 
     # Ampere: J = ∇×B/μ₀, in matrix: E ∝ c² k × B / ω
-    M[SNJ3 + 0, B_y] = C2 * kz
-    M[SNJ3 + 1, B_x] = -C2 * kz
-    M[SNJ3 + 1, B_z] = C2 * kx
-    M[SNJ3 + 2, B_y] = -C2 * kx
+    M[SNJ3 + 0, B_y] = constants.C2 * kz
+    M[SNJ3 + 1, B_x] = -constants.C2 * kz
+    M[SNJ3 + 1, B_z] = constants.C2 * kx
+    M[SNJ3 + 2, B_y] = -constants.C2 * kx
 
     # Faraday: B ∝ k × E / ω
     M[B_x, SNJ3 + 1] = -kz

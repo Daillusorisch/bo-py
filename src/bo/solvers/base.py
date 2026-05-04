@@ -12,7 +12,7 @@ from scipy.sparse.linalg import eigs as sparse_eigs
 from scipy.linalg import eig as dense_eig
 
 from bo.config.params import SimulationParams
-from bo.config.constants import C2
+from bo.config import constants
 
 
 def build_scan_grid(sim: SimulationParams) -> dict:

@@ -95,6 +95,12 @@ def load_config(toml_path: str) -> SimulationParams:
     with open(path, "rb") as f:
         data = tomllib.load(f)
 
+    # Handle normalized units
+    units_data = data.get("units", {})
+    if units_data.get("normalized", False):
+        from bo.config.constants import apply_normalized_units
+        apply_normalized_units()
+
     sim_data = data.get("simulation", {})
 
     # Handle species: either from legacy bo.in or from TOML [[species]]
@@ -125,8 +131,8 @@ def load_config(toml_path: str) -> SimulationParams:
     # Determine munit
     munit_val = sim_data.get("munit", 1.6726219e-27)
     if isinstance(munit_val, str):
-        from bo.config.constants import ME, MP
-        munit_val = {"mp": MP, "me": ME}.get(munit_val.lower(), MP)
+        from bo.config import constants as _c
+        munit_val = {"mp": _c.MP, "me": _c.ME}.get(munit_val.lower(), _c.MP)
 
     # Determine pa/pb ranges
     pa1, pa2, dpa = sim_data.get("pa_range", (0.01, 1.0, 0.01))
