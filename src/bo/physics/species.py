@@ -65,11 +65,11 @@ def compute_species(
         alphas[s] = sp.alpha
         Deltas[s] = sp.Delta
 
-    # Convert to SI
-    qs_SI = qs * (1.60217662e-19)
+    # Convert to SI (or normalized) using dynamic constants
+    qs_SI = qs * constants.QE
     ms_SI = ms * munit
-    Tzs_SI = Tzs * (1.60217662e-19) / constants.KB
-    Tps_SI = Tps * (1.60217662e-19) / constants.KB
+    Tzs_SI = Tzs * constants.QE / constants.KB
+    Tps_SI = Tps * constants.QE / constants.KB
     vdsz_SI = vdsz * sqrt(constants.C2)
     vdsx_SI = vdsx * sqrt(constants.C2)
     vdsy_SI = vdsy * sqrt(constants.C2)

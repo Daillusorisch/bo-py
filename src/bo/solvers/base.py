@@ -189,7 +189,10 @@ def _solve_eigenvalues(M, MB, sp: int, nw: int, wg: complex, iem: int, NN: int):
         M_dense = M.toarray() if hasattr(M, "toarray") else M
         if iem == 2 and MB is not None:
             MB_dense = MB.toarray() if hasattr(MB, "toarray") else MB
-            omega = dense_eig(M_dense, MB_dense)[0]
+            # Use eig(MB, M) → 1/eigenvalue to handle singular MB
+            mu = dense_eig(MB_dense, M_dense)[0]
+            omega = 1.0 / mu
+            omega = omega[np.isfinite(omega)]  # filter inf from singular MB
         else:
             omega = np.linalg.eigvals(M_dense)
         return omega

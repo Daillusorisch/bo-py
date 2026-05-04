@@ -7,15 +7,18 @@ from bo.config.normalize import compute_normalization
 from bo.physics.species import compute_species
 from bo.physics.losscone import compute_losscone_params
 from bo.physics.fluid import compute_fluid_params
+from bo.solvers.base import _solve_eigenvalues
 from bo.solvers.em3d import build_em3d_matrix
 from bo.solvers.es3d import build_es3d_matrix
 from bo.solvers.fluid import build_fluid_matrix
 
 
-def verify_case(name, config_path, matlab_kwout, norm_mode, k_idx=0, theta_deg=0, ion_indices=None):
+def verify_case(name, config_path, matlab_kwout, norm_mode, k_idx=0, theta_deg=0, ion_indices=None, iem_override=None):
     """Verify a single case against MATLAB reference."""
     reset_to_si()
     sim = load_config(config_path)
+    if iem_override is not None:
+        sim.iem = iem_override
     species_data = compute_species(sim.species, sim.B0, sim.munit)
     S = len(species_data)
 
@@ -63,15 +66,20 @@ def verify_case(name, config_path, matlab_kwout, norm_mode, k_idx=0, theta_deg=0
 
     if sim.iem in (1, 2):
         M, MB = build_em3d_matrix(kx, kz, species_data, lc, J=sim.J, N_default=sim.N, iem=sim.iem)
+        NN = M.shape[0]
     elif sim.iem == 0:
         M, _ = build_es3d_matrix(kx, kz, species_data, lc, J=sim.J, N_default=sim.N)
+        MB = None
+        NN = M.shape[0]
     elif sim.iem == 3:
         fluid_data = compute_fluid_params(species_data, sim.gamma0_para, sim.gamma0_perp)
         M, _ = build_fluid_matrix(kx, kz, species_data, fluid_data, sim.B0)
+        MB = None
+        NN = M.shape[0]
     else:
         return False
 
-    omega = np.linalg.eigvals(M.toarray())
+    omega = _solve_eigenvalues(M, MB, sim.sp, nw=min(NN, 100), wg=0.0, iem=sim.iem, NN=NN)
     w_norm = omega / wn
 
     best = None
@@ -136,13 +144,19 @@ results["ringbeam (EM3D)"] = verify_case(
     "bo-matlab/examples/ver1/ringbeam_Umeda12/bo_kwout_iem=1_J=8_N=8.txt",
     "lambdaD_total", 0, theta_deg=40)
 
-# 7. Darwin (iem=1 for ref, iem=2 for Darwin)
+# 7. Darwin EM3D (iem=1, for reference)
 results["Darwin EM3D"] = verify_case(
-    "Darwin", "examples/Darwin/parameters.toml",
+    "Darwin EM3D", "examples/Darwin/parameters.toml",
     "bo-matlab/examples/ver1/Darwin/bo_kwout_iem=1_J=8_N=1.txt",
-    "wc_kn", 0)
+    "wc_kn", 0, iem_override=1)
 
-# 8. es3d_losscone (ES3D)
+# 8. Darwin iem=2 (magnetoinductive Darwin model)
+results["Darwin iem=2"] = verify_case(
+    "Darwin iem=2", "examples/Darwin/parameters.toml",
+    "bo-matlab/examples/ver1/Darwin/bo_kwout_iem=2_J=8_N=1.txt",
+    "wc_kn", 0, iem_override=2)
+
+# 9. es3d_losscone (ES3D)
 results["es3d_losscone (ES3D)"] = verify_case(
     "es3d_losscone", "examples/es3d_losscone/parameters.toml",
     "bo-matlab/examples/ver1/es3d_losscone/bo_kwout_iem=0_J=8_N=4.txt",
