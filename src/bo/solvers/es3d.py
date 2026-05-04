@@ -20,7 +20,7 @@ def build_es3d_matrix(
     species_data: list[dict],
     lcone_data: dict,
     J: int = 8,
-    N_override: dict | None = None,
+    N_default: int = 3,
 ) -> tuple:
     """Build the ES3D eigenvalue matrix M (λX = MX).
 
@@ -50,7 +50,7 @@ def build_es3d_matrix(
     jds_set = set(jds)
 
     # Number of harmonics per species
-    N_harm = 3  # default from sim.N
+    N_harm = N_default
     Ns = np.zeros(S, dtype=int)
     Nss = np.zeros(S, dtype=int)  # half-width of harmonics
 

@@ -140,7 +140,7 @@ def run_simulation(config_path: str) -> dict:
             )
         elif iem == 0:
             return build_es3d_matrix(
-                kx, kz, species_data, lcone_data, J=sim.J,
+                kx, kz, species_data, lcone_data, J=sim.J, N_default=sim.N,
             )
         elif iem == 3:
             fluid_data = compute_fluid_params(
