@@ -64,9 +64,10 @@ def run_simulation(config_path: str) -> dict:
         alphas_arr, Deltas_arr, Tps_arr, ms_arr, vdsr_arr, wcs_arr, KB
     )
 
-    # Fix lmdTab
-    lmdT_arr = np.array([sp["lmdT"] for sp in species_data])
-    lcone_data["lmdTab"] = np.broadcast_to(lmdT_arr[np.newaxis, :], (2, S)).copy()
+    # Fix lmdTab: Tzs/Tpsab for each sub-distribution
+    Tzs_arr = np.array([sp["Tzs_SI"] for sp in species_data])
+    Tpsab = lcone_data["Tpsab"]
+    lcone_data["lmdTab"] = Tzs_arr[np.newaxis, :] / Tpsab
 
     # --- Mode selection ---
     iem = sim.iem

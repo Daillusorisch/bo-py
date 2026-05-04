@@ -127,7 +127,7 @@ def build_em3d_matrix(
     ids1 = np.zeros(S, dtype=int)
     ids2 = np.zeros(S, dtype=int)
 
-    imethod = 0  # 0: add wps2 to all diag; 1: only unmagnetized species
+    imethod = 1  # 1: faster convergence with smaller N (default in MATLAB post-2019)
 
     snj = 0
 
@@ -181,6 +181,18 @@ def build_em3d_matrix(
                         _compute_AnBnCn_bessel(n, as_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, ni)
                     else:
                         _compute_AnBnCn_integral(n, as_val, b_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, ni)
+                    
+                    # imethod=1: extra diagonal correction terms (j==1 in MATLAB)
+                    if imethod == 1:
+                        nwcs = n * wcs_s
+                        nwcskx = nwcs / kx
+                        vtps_val = vtpsab[iab, s]
+                        p11snj_b = (nwcskx + vdsx_si) * nwcskx * An_vals[iab, ni] / vtps_val ** 2
+                        p22snj_b = Cn_vals[iab, ni] + 1j * vdsy_si * Bn_vals[iab, ni] / vtps_val
+                        p33snj_b = An0_vals[iab, ni] / 2.0
+                        b11s[s] -= rsab[iab, s] * wps2 * p11snj_b
+                        b22s[s] -= rsab[iab, s] * wps2 * p22snj_b
+                        b33s[s] -= rsab[iab, s] * wps2 * p33snj_b
 
         n_idx = 0
         for n in n_iter:
@@ -653,11 +665,17 @@ def _fill_magnetized_poles(
 
 
 def _compute_AnBnCn_bessel(n, as_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, n_idx):
-    """Compute An, Bn, Cn using Bessel function expansion (vdsr=0 case)."""
+    """Compute An, Bn, Cn using Bessel function expansion (vdsr=0 case).
+    
+    Gamn  = exp(-|as2|) * I_n(as2)           (scaled Bessel I)
+    Gamnp = exp(-|as2|) * (I_{n+1}+I_{n-1}-2I_n) / 2  (related to I_n derivative)
+    """
     from scipy.special import iv as besseli
     as2 = 0.5 * as_val**2
     gamn = besseli(n, as2) * np.exp(-abs(as2))
-    gamnp = (besseli(n + 1, as2) - besseli(n - 1, as2)) * np.exp(-abs(as2)) / 2.0
+    gamnp = (
+        besseli(n + 1, as2) + besseli(n - 1, as2) - 2.0 * besseli(n, as2)
+    ) * np.exp(-abs(as2)) / 2.0
     An = 4.0 / As_val * gamn / 2.0
     Bn = 4.0 / As_val * gamnp * as_val / 4.0
     Cn = 4.0 / As_val * (gamn * n**2 / as2 / 4.0 - gamnp * as2 / 2.0)
