@@ -1,0 +1,63 @@
+# Muschietti17 example — mixed magnetized/unmagnetized with perpendicular drift
+# bo-matlab/examples/ver1/Muschietti17/
+
+[simulation]
+iem = 1
+B0 = 1.0             # 1 Tesla
+N = 3
+J = 8
+sp = 0
+iout = 0
+ipa = 1
+ipb = 1
+iloga = false
+ilogb = false
+pa_range = [10.0, 10.5, 0.5]
+pb_range = [0.0, 0.0, 1.0]
+savepath = "output/muschietti17/"
+munit = "mp"
+
+[[species]]
+q = 1.0
+m = 1.0
+n = 0.8
+Tz = 0.111
+Tp = 0.111
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = -0.008333
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 0    # unmagnetized
+
+[[species]]
+q = 1.0
+m = 1.0
+n = 0.2
+Tz = 0.111
+Tp = 0.111
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = 0.03333
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 0    # unmagnetized
+
+[[species]]
+q = -1.0
+m = 0.0011111
+n = 1.0
+Tz = 0.010
+Tp = 0.010
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = 0
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 1    # magnetized

@@ -1,4 +1,6 @@
-# Loss cone mirror example
+# Loss cone mirror example (with loss cone: alpha=0.5, Delta=0.1)
+# bo-matlab/examples/ver1/loss_cone_mirror/
+
 [simulation]
 iem = 1
 B0 = 1.0e-7
@@ -18,11 +20,11 @@ munit = "mp"
 [[species]]
 q = 1.0
 m = 1.0
-n = 1.1e6
-Tz = 2383.3
-Tp = 4340.6
-alpha = 1.0
-Delta = 1.0
+n = 1.0e6
+Tz = 24840.0
+Tp = 49680.0
+alpha = 0.5
+Delta = 0.1
 vdz = 0
 vdx = 0
 vdy = 0
@@ -33,11 +35,11 @@ magnetized = 1
 [[species]]
 q = -1.0
 m = 0.0005447
-n = 1.1e6
-Tz = 348.0
-Tp = 458.3
-alpha = 1.0
-Delta = 1.0
+n = 1.0e6
+Tz = 24840.0
+Tp = 24840.0
+alpha = 0.5
+Delta = 0.1
 vdz = 0
 vdx = 0
 vdy = 0

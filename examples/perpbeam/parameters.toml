@@ -1,8 +1,10 @@
-# Perp beam example
+# Perpendicular beam example (3 species, ion ion electron)
+# bo-matlab/examples/ver1/perpbeam/
+
 [simulation]
 iem = 1
 B0 = 7.0e-9
-N = 3
+N = 1
 J = 8
 sp = 0
 iout = 0
@@ -16,11 +18,11 @@ savepath = "output/perpbeam/"
 munit = "mp"
 
 [[species]]
-q = -1.0
-m = 0.0005447
-n = 0.9e6
-Tz = 1.0
-Tp = 1.0
+q = 1.0
+m = 1.0
+n = 9.0e6
+Tz = 1.0e-6
+Tp = 1.0e-6
 alpha = 1.0
 Delta = 1.0
 vdz = 0
@@ -31,15 +33,30 @@ nu = 0
 magnetized = 1
 
 [[species]]
-q = -1.0
-m = 0.0005447
-n = 0.1e6
-Tz = 1.0
-Tp = 1.0
+q = 1.0
+m = 1.0
+n = 1.0e6
+Tz = 1.0e-6
+Tp = 1.0e-6
 alpha = 1.0
 Delta = 1.0
 vdz = 0
-vdx = 0.0098913
+vdx = 0.000805265
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 1
+
+[[species]]
+q = -1.0
+m = 0.0005447
+n = 10.0e6
+Tz = 1.0e-6
+Tp = 1.0e-6
+alpha = 1.0
+Delta = 1.0
+vdz = 0
+vdx = 0.0000805265
 vdy = 0
 vdr = 0
 nu = 0

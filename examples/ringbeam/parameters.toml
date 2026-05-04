@@ -1,4 +1,6 @@
-# Ring beam example (Umeda2012)
+# Ring beam example (Umeda2012, vdr≠0 electron ring)
+# bo-matlab/examples/ver1/ringbeam_Umeda12/
+
 [simulation]
 iem = 1
 B0 = 9.624e-8
@@ -16,31 +18,31 @@ savepath = "output/ringbeam/"
 munit = "mp"
 
 [[species]]
-q = 1.0
-m = 1.0
-n = 0.9e6
-Tz = 2383.3
-Tp = 2383.3
+q = -1.0
+m = 0.0005447
+n = 1.0e5
+Tz = 51.0
+Tp = 51.0
 alpha = 1.0
 Delta = 1.0
-vdz = 0
+vdz = 0.1
 vdx = 0
 vdy = 0
-vdr = 0.1
+vdr = 0.05
 nu = 0
 magnetized = 1
 
 [[species]]
 q = -1.0
 m = 0.0005447
-n = 0.9e6
-Tz = 348.0
-Tp = 348.0
+n = 9.0e5
+Tz = 51.0
+Tp = 51.0
 alpha = 1.0
 Delta = 1.0
 vdz = 0
 vdx = 0
 vdy = 0
-vdr = 0.1
+vdr = 0
 nu = 0
 magnetized = 1

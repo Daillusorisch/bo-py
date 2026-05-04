@@ -1,5 +1,5 @@
 # Beam mode example — 4-species EM3D
-# Based on bo-matlab/examples/ver1/beammode/
+# bo-matlab/examples/ver1/beammode/
 
 [simulation]
 iem = 1
@@ -20,12 +20,27 @@ munit = "mp"
 [[species]]
 q = 1.0
 m = 1.0
-n = 0.9e6
-Tz = 100.0
-Tp = 100.0
+n = 2.528e5
+Tz = 35387.0
+Tp = 35387.0
 alpha = 1.0
 Delta = 1.0
 vdz = 0
+vdx = 0
+vdy = 0
+vdr = 0
+nu = 0
+magnetized = 1
+
+[[species]]
+q = -1.0
+m = 0.0005447
+n = 3.16e5
+Tz = 28310.0
+Tp = 28310.0
+alpha = 1.0
+Delta = 1.0
+vdz = 0.0037013
 vdx = 0
 vdy = 0
 vdr = 0
@@ -35,12 +50,12 @@ magnetized = 1
 [[species]]
 q = 1.0
 m = 1.0
-n = 0.1e6
-Tz = 100.0
-Tp = 100.0
+n = 3.16e4
+Tz = 283100.0
+Tp = 283100.0
 alpha = 1.0
 Delta = 1.0
-vdz = 0.042
+vdz = 0.037013
 vdx = 0
 vdy = 0
 vdr = 0
@@ -48,29 +63,14 @@ nu = 0
 magnetized = 1
 
 [[species]]
-q = -1.0
-m = 0.0005447
-n = 0.9e6
-Tz = 100.0
-Tp = 100.0
+q = 1.0
+m = 2.0
+n = 3.16e4
+Tz = 283100.0
+Tp = 283100.0
 alpha = 1.0
 Delta = 1.0
 vdz = 0
-vdx = 0
-vdy = 0
-vdr = 0
-nu = 0
-magnetized = 1
-
-[[species]]
-q = -1.0
-m = 0.0005447
-n = 0.1e6
-Tz = 100.0
-Tp = 100.0
-alpha = 1.0
-Delta = 1.0
-vdz = 0.042
 vdx = 0
 vdy = 0
 vdr = 0
