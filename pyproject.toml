@@ -30,6 +30,10 @@ target-version = "py311"
 select = ["E", "F", "I", "N", "W", "UP"]
 ignore = ["E501"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 300
+
 [dependency-groups]
 dev = [
     "pytest>=9.0.3",
