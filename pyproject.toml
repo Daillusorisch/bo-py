@@ -1,0 +1,38 @@
+[project]
+name = "bo"
+version = "0.1.0"
+description = "BO: Plasma waves and instabilities analysis tool (Python port of MATLAB BO/PDRK/PDRF)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.12",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+gpu = ["jax>=0.4"]
+test = ["pytest>=8.0", "pytest-cov>=4.0"]
+dev = ["ipython", "ruff"]
+
+[project.scripts]
+bo = "bo.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+ignore = ["E501"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.15.12",
+]

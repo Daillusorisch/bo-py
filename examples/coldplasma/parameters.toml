@@ -1,0 +1,53 @@
+# Cold plasma example — two-species EM3D dispersion relation
+# Matches bo-matlab/examples/ver1/coldplasma/
+
+[simulation]
+iem = 1
+B0 = 1.0e-7        # 100 nT
+N = 1
+J = 8
+sp = 0
+iout = 0
+ipa = 1
+ipb = 1
+iloga = false
+ilogb = false
+pa_range = [0.01, 0.10, 0.02]   # small test: k/kn from 0.01 to 0.1
+pb_range = [0.0, 0.0, 1.0]
+savepath = "output/coldplasma_test/"
+munit = "mp"
+jsetplot = true
+yrmin = -4.0e4
+yrmax = 5.0e4
+yimin = -1.0e-1
+yimax = 1.0e-2
+
+[[species]]
+q = 1.0
+m = 1.0
+n = 8.7e6
+Tz = 0.002857
+Tp = 0.002857
+alpha = 1.0
+Delta = 1.0
+vdz = 0.0
+vdx = 0.0
+vdy = 0.0
+vdr = 0.0
+nu = 0.0
+magnetized = 1
+
+[[species]]
+q = -1.0
+m = 0.0005447
+n = 8.7e6
+Tz = 0.002857
+Tp = 0.002857
+alpha = 1.0
+Delta = 1.0
+vdz = 0.0
+vdx = 0.0
+vdy = 0.0
+vdr = 0.0
+nu = 0.0
+magnetized = 1
