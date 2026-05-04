@@ -1,4 +1,4 @@
-"""Detailed ES3D beam analysis â€” search all eigenvalues for any growing mode."""
+"""Detailed ES3D beam analysis â€?search all eigenvalues for any growing mode."""
 import numpy as np
 from bo.config.params import SimulationParams, SpeciesParams
 from bo.config.constants import KB
@@ -19,7 +19,7 @@ species_data = compute_species(sim.species, sim.B0, sim.munit)
 wps = np.array([sp["wps"] for sp in species_data])
 wn = np.sqrt(np.sum(wps**2))
 lambdaDs = np.array([sp["lambdaD"] for sp in species_data])
-kn = 1.0 / np.sqrt(np.sum(1.0 / lambdaDs**2))
+kn = np.sqrt(np.sum(1.0 / lambdaDs**2))
 
 alphas = np.array([sp["alphas"] for sp in species_data])
 Deltas = np.array([sp["Deltas"] for sp in species_data])
@@ -56,3 +56,4 @@ print("\nModes near wr/wn=3.9:")
 for w in omega:
     if abs(w.real/wn - 3.9) < 0.5:
         print(f"  wr/wn={w.real/wn:.6e}, wi/wn={w.imag/wn:.6e}")
+

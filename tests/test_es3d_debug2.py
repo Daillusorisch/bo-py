@@ -11,7 +11,7 @@ species_data = compute_species(sim.species, sim.B0, sim.munit)
 wps = np.array([sp["wps"] for sp in species_data])
 wn = np.sqrt(np.sum(wps**2))
 lambdaDs = np.array([sp["lambdaD"] for sp in species_data])
-kn = 1.0 / np.sqrt(np.sum(1.0 / lambdaDs**2))
+kn = np.sqrt(np.sum(1.0 / lambdaDs**2))
 
 alphas = np.array([sp["alphas"] for sp in species_data])
 Deltas = np.array([sp["Deltas"] for sp in species_data])
@@ -43,3 +43,4 @@ for i in range(len(omega)):
     w = omega[idx[i]]
     marker = "  <<< GROWING" if w.imag > 1e-12 else ""
     print(f"  [{i:3d}] wr/wn={w.real/wn:12.6e}, wi/wn={w.imag/wn:12.6e}{marker}")
+

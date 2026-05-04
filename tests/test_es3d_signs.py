@@ -11,7 +11,7 @@ species_data = compute_species(sim.species, sim.B0, sim.munit)
 wps = np.array([sp["wps"] for sp in species_data])
 wn = np.sqrt(np.sum(wps**2))
 lambdaDs = np.array([sp["lambdaD"] for sp in species_data])
-kn = 1.0 / np.sqrt(np.sum(1.0 / lambdaDs**2))
+kn = np.sqrt(np.sum(1.0 / lambdaDs**2))
 
 alphas = np.array([sp["alphas"] for sp in species_data])
 Deltas = np.array([sp["Deltas"] for sp in species_data])
@@ -52,3 +52,4 @@ g_swap = [w for w in omega_swap if w.imag > 1e-12]
 print(f"\nvdsz swapped: {len(omega_swap)} evals, {len(g_swap)} growing")
 for w in sorted(g_swap, key=lambda x: -x.imag)[:5]:
     print(f"  wr/wn={w.real/wn:.6e}, wi/wn={w.imag/wn:.6e}")
+

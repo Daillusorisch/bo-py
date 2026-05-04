@@ -16,7 +16,7 @@ species_data = compute_species(sim.species, sim.B0, sim.munit)
 wps2_all = np.array([sp["wps"] ** 2 for sp in species_data])
 wn = np.sqrt(np.sum(wps2_all))
 lambdaDs = np.array([sp["lambdaD"] for sp in species_data])
-kn = 1.0 / np.sqrt(np.sum(1.0 / lambdaDs**2))
+kn = np.sqrt(np.sum(1.0 / lambdaDs**2))
 print(f"wn={wn:.4e}, kn={kn:.4e}")
 
 alphas = np.array([sp["alphas"] for sp in species_data])

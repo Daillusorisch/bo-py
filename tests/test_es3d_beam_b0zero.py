@@ -22,7 +22,7 @@ species_data = compute_species(sim.species, sim.B0, sim.munit)
 wps = np.array([sp["wps"] for sp in species_data])
 wn = np.sqrt(np.sum(wps**2))
 lambdaDs = np.array([sp["lambdaD"] for sp in species_data])
-kn = 1.0 / np.sqrt(np.sum(1.0 / lambdaDs**2))
+kn = np.sqrt(np.sum(1.0 / lambdaDs**2))
 print(f"wn={wn:.4e}, kn={kn:.4e}")
 
 alphas = np.array([sp["alphas"] for sp in species_data])
@@ -52,3 +52,4 @@ for k_norm in [0.01, 0.02, 0.05, 0.1]:
         for i in range(3):
             w = omega[idx[i]]
             print(f"  [damped] wr/wn={w.real/wn:.6f}, wi/wn={w.imag/wn:.6e}")
+
