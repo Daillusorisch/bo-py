@@ -149,6 +149,7 @@ def load_config(toml_path: str) -> SimulationParams:
         savepath=sim_data.get("savepath", "./output/"),
         N=sim_data.get("N", 3),
         J=sim_data.get("J", 8),
+        imethod=sim_data.get("imethod", 1),
         wg0=wg0,
         ipa=sim_data.get("ipa", 1),
         ipb=sim_data.get("ipb", 1),

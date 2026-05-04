@@ -24,7 +24,7 @@ def build_em3d_matrix(
     J: int = 8,
     N_default: int = 3,
     iem: int = 1,
-    N_override: dict | None = None,
+    imethod: int = 1,
 ) -> tuple:
     """Build the EM3D eigenvalue matrix M and optionally MB (Darwin mass matrix).
 
@@ -126,8 +126,6 @@ def build_em3d_matrix(
     ids0 = np.zeros(S, dtype=int)
     ids1 = np.zeros(S, dtype=int)
     ids2 = np.zeros(S, dtype=int)
-
-    imethod = 1  # 1: faster convergence with smaller N (default in MATLAB post-2019)
 
     snj = 0
 

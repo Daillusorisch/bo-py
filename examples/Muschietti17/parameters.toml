@@ -7,6 +7,7 @@ iem = 1
 B0 = 1.0
 N = 3
 J = 8
+imethod = 0       # use imethod=0 for cold Bessel limit (kx*rhocs→0)
 sp = 0
 iout = 0
 ipa = 1

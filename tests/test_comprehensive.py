@@ -65,7 +65,7 @@ def verify_case(name, config_path, matlab_kwout, norm_mode, k_idx=0, theta_deg=0
         kx = 1e-30
 
     if sim.iem in (1, 2):
-        M, MB = build_em3d_matrix(kx, kz, species_data, lc, J=sim.J, N_default=sim.N, iem=sim.iem)
+        M, MB = build_em3d_matrix(kx, kz, species_data, lc, J=sim.J, N_default=sim.N, iem=sim.iem, imethod=sim.imethod)
         NN = M.shape[0]
     elif sim.iem == 0:
         M, _ = build_es3d_matrix(kx, kz, species_data, lc, J=sim.J, N_default=sim.N)

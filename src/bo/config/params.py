@@ -55,6 +55,7 @@ class SimulationParams:
     # --- Kinetic mode parameters (iem ≠ 3) ---
     N: int = 3  # number of harmonics
     J: int = 8  # J-pole order: 2, 3, 4, 8, 12, 16, 24
+    imethod: int = 1  # 0=add wps2 to all species diag; 1=only unmagnetized (faster convergence)
     sp_N_override: Optional[np.ndarray] = None  # per-species N overrides [species_idx, N]
     wg0: complex = 0.0j  # initial guess omega / omega_n (for sp=1,2)
     wg0_list: Optional[list[complex]] = None  # multiple initial guesses (for sp=2)

@@ -137,7 +137,7 @@ def run_simulation(config_path: str) -> dict:
         if iem in (1, 2):
             return build_em3d_matrix(
                 kx, kz, species_data, lcone_data,
-                J=sim.J, N_default=sim.N, iem=iem,
+                J=sim.J, N_default=sim.N, iem=iem, imethod=sim.imethod,
             )
         elif iem == 0:
             return build_es3d_matrix(
