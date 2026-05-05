@@ -128,13 +128,18 @@ def extract_polarization(
                    E_x: complex, E_y: complex, E_z: complex,
                    B_x: complex, B_y: complex, B_z: complex
     """
-    from scipy.linalg import null_space
+    from scipy.linalg import eig
 
     M = make_dense_M_jax(k_par, k_perp, species_data, lcone_data,
                          J=J, N_default=N_default, iem=iem)
     M_np = np.asarray(M)
 
-    ns_vec = null_space(M_np)
+    omega_scalar = omega_obs
+    NN = M_np.shape[0]
+    M_shifted = M_np - omega_scalar * np.eye(NN, dtype=M_np.dtype)
+    w, vr = eig(M_shifted)
+    idx_closest = np.argmin(np.abs(w))
+    ns_vec = vr[:, idx_closest : idx_closest + 1]
     if ns_vec.shape[1] == 0:
         return _empty_polarization(k_par, k_perp)
 
