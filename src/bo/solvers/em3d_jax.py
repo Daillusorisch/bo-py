@@ -513,3 +513,43 @@ def make_dense_M_jax(kx, kz, species_data, lcone_data, J=8, N_default=3, iem=1, 
 
     return M
 
+
+def tracked_eigval(M_dense, mode="growing"):
+    """Return a specific eigenvalue, differentiable via custom_jvp.
+
+    Uses `jax.lax.stop_gradient` to freeze the selection index,
+    so the gradient flows through the eigenvalue value at that index.
+
+    Args:
+        M_dense: Dense matrix (JAX array).
+        mode: "growing" (largest Im), "damped" (smallest Im),
+              "largest_real", or integer index.
+
+    Returns:
+        A single complex eigenvalue, differentiable w.r.t. M.
+    """
+    w = diffable_eigvals_dense(M_dense)
+    if mode == "growing":
+        idx = jnp.argmax(jax.lax.stop_gradient(w.imag))
+    elif mode == "damped":
+        idx = jnp.argmin(jax.lax.stop_gradient(w.imag))
+    elif mode == "largest_real":
+        idx = jnp.argmax(jax.lax.stop_gradient(w.real))
+    elif isinstance(mode, int):
+        idx = mode
+    else:
+        raise ValueError(f"Unknown mode: {mode}")
+    return w[idx]
+
+
+def eigval_by_matching(M_dense, target_wr, target_wi=0.0):
+    """Return the eigenvalue closest to (target_wr, target_wi), differentiable.
+
+    The selection index is frozen via stop_gradient, so matching
+    is done in the forward pass but does not affect gradients.
+    """
+    w = diffable_eigvals_dense(M_dense)
+    dist = jnp.abs(w.real - target_wr) + jnp.abs(w.imag - target_wi)
+    idx = jnp.argmin(jax.lax.stop_gradient(dist))
+    return w[idx]
+
