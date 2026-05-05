@@ -1,5 +1,5 @@
 [tool.uv.workspace]
-members = ["bo"]
+members = ["bo", "wavek"]
 
 [tool.ruff]
 line-length = 100

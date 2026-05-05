@@ -1,0 +1,22 @@
+[project]
+name = "wavek"
+version = "0.1.0"
+description = "Wave-k inversion: find wave vector k from observed frequency omega using differentiable plasma dispersion solver"
+requires-python = ">=3.11"
+dependencies = [
+    "bo",
+    "jax>=0.4",
+    "numpy>=1.26",
+    "scipy>=1.12",
+    "matplotlib>=3.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv.sources]
+bo = { workspace = true }
