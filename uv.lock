@@ -7,6 +7,18 @@ resolution-markers = [
     "python_full_version < '3.12'",
 ]
 
+[manifest]
+members = [
+    "bo",
+]
+
+[manifest.dependency-groups]
+dev = [
+    { name = "pytest", specifier = ">=9.0.3" },
+    { name = "pytest-cov", specifier = ">=7.1.0" },
+    { name = "ruff", specifier = ">=0.15.12" },
+]
+
 [[package]]
 name = "asttokens"
 version = "3.0.1"
@@ -19,7 +31,7 @@ wheels = [
 [[package]]
 name = "bo"
 version = "0.1.0"
-source = { editable = "." }
+source = { editable = "bo" }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
@@ -39,13 +51,6 @@ test = [
     { name = "pytest-cov" },
 ]
 
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "ruff" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "ipython", marker = "extra == 'dev'" },
@@ -58,13 +63,6 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.12" },
 ]
 provides-extras = ["gpu", "test", "dev"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=9.0.3" },
-    { name = "pytest-cov", specifier = ">=7.1.0" },
-    { name = "ruff", specifier = ">=0.15.12" },
-]
 
 [[package]]
 name = "colorama"
