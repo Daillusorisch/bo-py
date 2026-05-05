@@ -293,7 +293,7 @@ def build_em3d_matrix_jax(
 
 @jax.custom_jvp
 def diffable_eigvals_dense(M_dense):
-    """Compute eigenvalues of dense matrix M (JAX array → eigenvalues).
+    """Compute eigenvalues of dense matrix M, sorted by imag descending.
 
     Forward pass uses scipy.linalg.eig (on numpy-converted M).
     Backward pass uses implicit function theorem for gradients.
@@ -301,6 +301,9 @@ def diffable_eigvals_dense(M_dense):
     from scipy.linalg import eig as scipy_eig
     M_np = onp.array(M_dense)
     w, VL, VR = scipy_eig(M_np, left=True, right=True)
+    # Sort by imaginary part (descending) for consistent ordering
+    idx = onp.argsort(-w.imag)
+    w = w[idx]
     return jnp.array(w)
 
 

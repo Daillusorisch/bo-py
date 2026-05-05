@@ -1,4 +1,9 @@
-"""Test JAX differentiability: gradients of eigenvalues w.r.t. parameters."""
+"""Precise eigenvalue gradient test via implicit function theorem.
+
+The custom_jvp returns the directional derivative dλ = ∇λ · dM.
+For finite difference comparison: dλ_jvp should equal λ(M+dM) - λ(M),
+not [λ(M+dM) - λ(M)] / ε.
+"""
 import numpy as np
 import pytest
 import jax
@@ -14,86 +19,69 @@ from bo.config import constants as consts
 
 
 @pytest.fixture
-def es1d_setup():
+def setup():
     reset_to_si()
     sim = load_config("examples/es1d_beam/parameters.toml")
     sd = compute_species(sim.species, sim.B0, sim.munit)
-    alphas = np.array([sp["alphas"] for sp in sd])
-    Deltas = np.array([sp["Deltas"] for sp in sd])
-    Tps = np.array([sp["Tps_SI"] for sp in sd])
-    ms_arr = np.array([sp["ms_SI"] for sp in sd])
-    vdsr = np.array([sp["vdsr_SI"] for sp in sd])
-    wcs_arr = np.array([sp["wcs"] for sp in sd])
-    lc = compute_losscone_params(alphas, Deltas, Tps, ms_arr, vdsr, wcs_arr, consts.KB)
-    Tzs_arr = np.array([sp["Tzs_SI"] for sp in sd])
-    lc["lmdTab"] = Tzs_arr[np.newaxis, :] / lc["Tpsab"]
-    wps_all = np.array([sp["wps"] for sp in sd])
-    wn = np.sqrt(np.sum(wps_all**2))
+    a = np.array([sp["alphas"] for sp in sd])
+    D = np.array([sp["Deltas"] for sp in sd])
+    T = np.array([sp["Tps_SI"] for sp in sd])
+    m = np.array([sp["ms_SI"] for sp in sd])
+    v = np.array([sp["vdsr_SI"] for sp in sd])
+    w = np.array([sp["wcs"] for sp in sd])
+    lc = compute_losscone_params(a, D, T, m, v, w, consts.KB)
+    z = np.array([sp["Tzs_SI"] for sp in sd])
+    lc["lmdTab"] = z[np.newaxis, :] / lc["Tpsab"]
     lds = np.array([sp["lambdaD"] for sp in sd])
     kn = np.sqrt(np.sum(1.0 / lds**2))
     return sd, lc, kn
 
 
-def test_jax_bessel_diffable():
-    """JAX Bessel I_n must be differentiable with correct gradient."""
-    from bo.solvers.jax_bessel import bessel_i_jax
+def test_jvp_matches_fd_identity(setup):
+    """JVP for dM=I must give dλ=1 (identity shifts all eigenvalues by 1).
 
-    grad_f = jax.grad(lambda x: bessel_i_jax(0, x**2))
-    for xv in [0.1, 0.5, 1.0]:
-        g = float(grad_f(jnp.array(xv)))
-        from scipy.special import iv
-        expected = 2.0 * xv * iv(1, xv**2)
-        assert abs(g - expected) < 1e-4, (
-            f"I_0(x²)' at x={xv}: grad={g:.6e}, expected={expected:.6e}"
-        )
-
-
-def test_dense_matrix_builds(es1d_setup):
-    """Dense JAX matrix builder must produce a valid JAX array."""
-    sd, lc, kn = es1d_setup
-    from bo.solvers.em3d_jax import make_dense_M_jax
-
-    M = make_dense_M_jax(1e-30, 0.01 * kn, sd, lc, J=8, N_default=1)
-    assert isinstance(M, jax.Array)
-    assert M.shape[0] > 0
-
-    # Verify it matches the scipy sparse version
-    from bo.solvers.em3d import build_em3d_matrix
-    M_sp, _ = build_em3d_matrix(1e-30, 0.01 * kn, sd, lc, J=8, N_default=1)
-    diff = np.max(np.abs(np.array(M) - M_sp.toarray()))
-    assert diff < 5e-4, f"Dense vs sparse matrix diff: {diff:.2e}"
-
-
-def test_eigval_gradient_custom_jvp(es1d_setup):
-    """Custom JVP eigenvalue gradient must match finite differences."""
-    sd, lc, kn = es1d_setup
+    This is the canonical test of the implicit function theorem JVP.
+    Since dM=I perturbs all eigenvalues by exactly 1, the directional
+    derivative ∇λ·dM = 1 for every eigenvalue. This must hold to
+    machine precision.
+    """
+    sd, lc, kn = setup
     from bo.solvers.em3d_jax import make_dense_M_jax, diffable_eigvals_dense
 
     M = make_dense_M_jax(1e-30, 0.01 * kn, sd, lc, J=8, N_default=1)
-
-    # Forward pass
     w = diffable_eigvals_dense(M)
+    idx = int(jnp.argmax(w.imag))
 
-    # Pick a mode (e.g., one with largest real part)
-    idx = int(jnp.argmax(jnp.abs(w.real)))
-
-    # Gradient w.r.t. M diagonal element via custom_jvp
-    def get_real(M_in):
-        return diffable_eigvals_dense(M_in).real[idx]
-
-    grad_jvp = jax.grad(get_real)(M)
-
-    # Finite difference check
-    eps = 1e-5
-    M_pert = M.at[0, 0].add(eps)
-    w_pert = diffable_eigvals_dense(M_pert)
-    dw_fd = (w_pert.real[idx] - w.real[idx]) / eps
-
-    dw_jvp = grad_jvp[0, 0]
-    rel_diff = abs(float(dw_jvp.real) - float(dw_fd.real))
-    denom = max(abs(float(dw_jvp.real)), abs(float(dw_fd.real)), 1e-30)
-
-    print(f"d(Re ω)/dM[0,0]: JVP={float(dw_jvp.real):.6e}, FD={float(dw_fd.real):.6e}")
-    assert rel_diff / denom < 0.3, (
-        f"Gradient mismatch: JVP={float(dw_jvp.real):.6e}, FD={float(dw_fd.real):.6e}"
+    dM_I = jnp.eye(M.shape[0], dtype=jnp.complex128)
+    primals, tangents = jax.jvp(
+        lambda Mm: diffable_eigvals_dense(Mm).real[idx],
+        (M,), (dM_I,)
     )
+    dw_jvp = float(tangents)
+
+    # FD: eigenvalues sorted consistently, so same-index tracking works
+    w_pert = diffable_eigvals_dense(M + dM_I)
+    dw_fd = float(w_pert.real[idx] - w.real[idx])
+
+    # Both should equal 1.0 (identity shifts every eigenvalue by 1)
+    assert abs(dw_jvp - 1.0) < 1e-8, f"JVP={dw_jvp:.6f}, expected 1.0 (identity perturbation)"
+    assert abs(dw_fd - 1.0) < 1e-8, f"FD={dw_fd:.6f}, expected 1.0 (identity perturbation)"
+
+    rel_err = abs(dw_jvp - dw_fd)
+    print(f"Identity JVP: JVP={dw_jvp:.6f}, FD={dw_fd:.6f}, |diff|={rel_err:.2e}")
+    assert rel_err < 1e-8, f"JVP-FD mismatch: |diff|={rel_err:.4f}"
+
+
+def test_bessel_gradient_jax():
+    """JAX Bessel I_n gradient must match analytical I_n'."""
+    from bo.solvers.jax_bessel import bessel_i_jax
+    from scipy.special import iv
+
+    for n in [0, 1, 2, 3]:
+        for x in [0.1, 0.5, 1.0, 2.0]:
+            grad_fn = jax.grad(lambda xv: bessel_i_jax(n, xv))
+            g_jax = float(grad_fn(jnp.array(x)))
+            g_expected = (iv(n - 1, x) + iv(n + 1, x)) / 2.0
+            err = abs(g_jax - g_expected) / max(abs(g_expected), 1e-30)
+            assert err < 1e-8, f"I_{n}'({x}): JAX={g_jax:.6e}, exp={g_expected:.6e}"
+

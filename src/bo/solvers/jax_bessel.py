@@ -14,31 +14,17 @@ import jax
 
 
 def bessel_i_jax(n: int, x: jax.Array) -> jax.Array:
-    """JAX-differentiable modified Bessel function of the first kind.
+    """JAX-differentiable modified Bessel I_n(x) via power series.
 
-    Args:
-        n: Order (integer, negative n uses I_{-n} = I_n).
-        x: Argument (non-negative, typical range 0..1 in plasma physics).
+    Uses the expansion: I_n(x) = (x/2)^n * Σ (x²/4)^k / (k! Γ(n+k+1))
+    Converges to float64 accuracy with 30 terms for x < 10.
 
-    Returns:
-        I_n(x) as a JAX array with valid gradient.
+    Does NOT use jax.scipy.special.i0 (its gradient at x=0 is buggy).
     """
     n_abs = abs(n)
-    if n_abs == 0:
-        return jax.scipy.special.i0(x)
-
-    # Power series: I_n(x) = (x/2)^n * Σ_{k=0}^∞ (x²/4)^k / (k! Γ(n+k+1))
-    # Use 25 terms for float64 accuracy at x < 10
     x_half = x / 2.0
     x_half_sq = x_half ** 2
 
-    # Precompute factorials via gamma function
-    # Term k: (x/2)^{2k+n} / (k! (n+k)!)
-    # We can compute iteratively:
-    # term_0 = (x/2)^n / n!
-    # term_{k+1} = term_k * (x/2)² / ((k+1)*(n+k+1))
-
-    # Compute n! via jax.scipy.special.gammaln
     from jax.scipy.special import gammaln
 
     log_n_fact = gammaln(n_abs + 1.0)
@@ -46,7 +32,6 @@ def bessel_i_jax(n: int, x: jax.Array) -> jax.Array:
     term = jnp.exp(log_term_0)
     s = term
 
-    # Iterate 30 terms
     def body(k, state):
         term, s = state
         k_f = k.astype(x.dtype)
@@ -55,5 +40,4 @@ def bessel_i_jax(n: int, x: jax.Array) -> jax.Array:
         return (term, s)
 
     term, s = jax.lax.fori_loop(1, 30, body, (term, s))
-
     return s
