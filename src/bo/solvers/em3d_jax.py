@@ -379,9 +379,9 @@ def make_dense_M_jax(kx, kz, species_data, lcone_data, J=8, N_default=3, iem=1, 
     b_j = [jnp.zeros(SNJ, dtype=jnp.complex128) for _ in range(9)]
     b_s_j = [jnp.zeros(S, dtype=jnp.complex128) for _ in range(9)]
 
-    # Compute kvtsab for unmagnetized (must use JAX ops for differentiability)
+    # Compute kvtsab for unmagnetized species only
     kvtsab_arr = onp.zeros((2, S))
-    for s in range(S):
+    for s in jds_list:
         vt = species_data[s]["vtzs"]
         kvtsab_arr[0, s] = onp.sqrt((float(kx) * vtpsab[0, s])**2 + (kz * vt)**2)
         kvtsab_arr[1, s] = onp.sqrt((float(kx) * vtpsab[1, s])**2 + (kz * vt)**2)
