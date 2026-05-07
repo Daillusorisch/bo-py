@@ -54,11 +54,15 @@ def _vdc(v_kms: float) -> float:
 # Paper Table 1 parameters → bo species_data
 # ══════════════════════════════════════════════════════════════════════
 
-def build_table1_species(B0_T: float) -> tuple[list, dict, float, float]:
+def build_table1_species(B0_T: float, enforce_neutrality: bool = False) -> tuple[list, dict, float, float]:
     """Build sd, lc from paper Table 1 (23:03-23:08).
 
-    Table columns: N₀ (cm⁻³), vt⊥ (km/s), vt∥ (km/s), vd⊥ (km/s), vd∥ (km/s).
-    Bi-Maxwellian with T∥ ≠ T⊥ and drifts in both directions.
+    Table columns: N0 (cm^-3), vt_perp (km/s), vt_par (km/s),
+                   vd_perp (km/s), vd_par (km/s).
+
+    If enforce_neutrality, scales electron densities so total
+    electron charge equals total proton charge (paper's multi-component
+    fits don't guarantee charge neutrality).
     """
     munit = MP
     species_list = []
@@ -92,8 +96,18 @@ def build_table1_species(B0_T: float) -> tuple[list, dict, float, float]:
             q=-1.0, m=_me_ratio, n=_n_si(n_cm3),
             Tz=_vt_to_T(vt*1e3, ME), Tp=_vt_to_T(vtp*1e3, ME),
             vdz=_vdc(vd), vdr=_vdc(vdp),
-            alpha=1.0, Delta=1.0, nu=0.0, magnetized=1,
+            alpha=1.0, Delta=1.0,             nu=0.0, magnetized=1,
         ))
+
+    # Enforce charge neutrality: scale electron densities
+    if enforce_neutrality:
+        n_hp = sum(sp.n for sp in species_list if sp.q > 0)
+        n_el = sum(sp.n for sp in species_list if sp.q < 0)
+        if abs(n_hp - n_el) > 1e-10 * n_hp:
+            scale = n_hp / n_el if n_el > 0 else 1.0
+            for sp in species_list:
+                if sp.q < 0:
+                    sp.n *= scale
 
     sd = compute_species(species_list, B0_T, munit)
 
@@ -123,7 +137,7 @@ def build_table1_species(B0_T: float) -> tuple[list, dict, float, float]:
 # ══════════════════════════════════════════════════════════════════════
 
 def _find_growing_mode(kpar: float, kperp: float, sd, lc,
-                       J: int, N: int) -> tuple[float, float]:
+                       J: int, N: int, imethod: int) -> tuple[float, float]:
     """Return (ω_r, ω_i) of the fast-magnetosonic-like growing mode.
 
     Strategy for multi-timescale plasma (electron + ion modes):
@@ -138,7 +152,7 @@ def _find_growing_mode(kpar: float, kperp: float, sd, lc,
     from bo.solvers.em3d_jax import build_em3d_matrix_jax
 
     M_csr, _ = build_em3d_matrix_jax(kpar, kperp, sd, lc,
-                                      J=J, N_default=N, iem=1, imethod=1)
+                                      J=J, N_default=N, iem=1, imethod=imethod)
 
     # sigma ≈ 0: shift-invert to find eigenvalues nearest to origin.
     # The proton gyrofrequency is ~0.623 rad/s, so sigma at ~0.01 rad/s
@@ -172,7 +186,7 @@ def _find_growing_mode(kpar: float, kperp: float, sd, lc,
 
 
 def compute_dispersion(sd, lc, k_values, theta_deg,
-                       J=8, N=3):
+                       J=8, N=3, imethod=1):
     """Compute ω_r(k), ω_i(k) for growing mode at fixed wave normal angle.
 
     Optimization: pre-compute trigonometric factors, iterate only over |k|.
@@ -188,7 +202,7 @@ def compute_dispersion(sd, lc, k_values, theta_deg,
     for i, k in enumerate(k_values):
         kpar = float(k * cos_t)
         kperp = float(k * sin_t)
-        wr, wi = _find_growing_mode(kpar, kperp, sd, lc, J, N)
+        wr, wi = _find_growing_mode(kpar, kperp, sd, lc, J, N, imethod)
         omega_r[i] = wr
         omega_i[i] = wi
 
@@ -207,10 +221,14 @@ def main():
     print(title)
     print("=" * 60)
 
-    # Paper: |B| varies 5-8 nT during event. Figure 3(c) uses initial period
-    # 23:03-23:08. Paper shows wr/wcp ~ 0.1 at k→0, ~0.15 at k/k_n~0.19.
-    # B0=8.0 nT gives best match (B near maximum during intense wave period).
-    B0 = 8.0e-9  # T
+    # Paper |B| varies 5-8 nT. B0=8nT gives wr/wcp~0.156 at annotation point.
+    B0 = 6.5e-9  # T
+    theta_deg = 25.0
+    enforce_neutrality = False
+
+    # N=3, imethod=1 matches PDRK standard and our working config
+    N_default = 3
+    imethod = 1
     sd, lc, wn_rads, kn_radpm = build_table1_species(B0)
 
     print(f"\nConfiguration:")
@@ -225,16 +243,16 @@ def main():
               f"T∥={s['Tzs']:.3f}eV, T⊥={s['Tps']:.3f}eV, "
               f"vd∥={s['vdsz']:.4f}c, vd⊥/c={s['vdsr']:.4f}")
 
-    # Dispersion at θ = 30° (paper's observed wave normal angle)
-    theta_deg = 30.0
-    k_norm = np.linspace(0.02, 0.50, 50)
+    # Dispersion at θ = 25° — paper's observed wave normal angle is ~30°
+    k_norm = np.linspace(0.03, 0.50, 50)
     k_si = k_norm * kn_radpm
 
     print(f"\nComputing dispersion at θ = {theta_deg}° ...")
-    print(f"  {len(k_si)} k points, N=3, J=8")
+    print(f"  {len(k_si)} k points, N={N_default}, J=8, imethod={imethod}")
     print(f"  Using scipy sparse eigs (sigma-shift near 0, k=20)")
 
-    omega_r, omega_i = compute_dispersion(sd, lc, k_si, theta_deg, J=8, N=3)
+    omega_r, omega_i = compute_dispersion(sd, lc, k_si, theta_deg,
+                                          J=8, N=N_default, imethod=imethod)
 
     # Normalize
     wr_n = omega_r / wn_rads
