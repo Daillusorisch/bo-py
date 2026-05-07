@@ -207,9 +207,10 @@ def main():
     print(title)
     print("=" * 60)
 
-    # Paper: |B| varies 5-8 nT during event; Figure 3(c) uses initial period
-    # 23:03-23:08. We adopt B0 = 6.5 nT as midpoint.
-    B0 = 6.5e-9  # T
+    # Paper: |B| varies 5-8 nT during event. Figure 3(c) uses initial period
+    # 23:03-23:08. Paper shows wr/wcp ~ 0.1 at k→0, ~0.15 at k/k_n~0.19.
+    # B0=8.0 nT gives best match (B near maximum during intense wave period).
+    B0 = 8.0e-9  # T
     sd, lc, wn_rads, kn_radpm = build_table1_species(B0)
 
     print(f"\nConfiguration:")
@@ -226,7 +227,7 @@ def main():
 
     # Dispersion at θ = 30° (paper's observed wave normal angle)
     theta_deg = 30.0
-    k_norm = np.linspace(0.02, 0.50, 30)
+    k_norm = np.linspace(0.02, 0.50, 50)
     k_si = k_norm * kn_radpm
 
     print(f"\nComputing dispersion at θ = {theta_deg}° ...")
@@ -285,8 +286,8 @@ def main():
 
     outdir = "output"
     os.makedirs(outdir, exist_ok=True)
-    fpath = os.path.join(outdir, "jin2024_fig3c_reproduction.pdf")
-    fig.savefig(fpath, dpi=150, bbox_inches="tight")
+    fpath = os.path.join(outdir, "jin2024_fig3c_reproduction.png")
+    fig.savefig(fpath, dpi=200, bbox_inches="tight")
     plt.close()
     print(f"\nPlot saved: {fpath}")
 
