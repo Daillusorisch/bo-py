@@ -11,6 +11,36 @@ from bo.solvers.base import _solve_eigenvalues
 
 
 @dataclass(frozen=True)
+class EigenSolveOptions:
+    """Options for public eigenvalue solving.
+
+    Role:
+        Lets callers choose dense vs sparse solving and sparse target
+        parameters without mutating the simulation config.
+
+    Formula:
+        Dense solving computes all eigenvalues of M or the generalized Darwin
+        pair. Sparse solving computes up to ``max_modes`` eigenvalues near
+        ``sigma`` using the same shift-invert path as the legacy solver.
+
+    Units:
+        ``sigma`` is an angular frequency in the active BO unit system.
+
+    Branch assumptions:
+        ``use_sparse=False`` ignores ``max_modes`` because dense eigensolve
+        returns the full spectrum. ``sigma=None`` falls back to the config's
+        legacy ``wg0`` value.
+
+    Reference:
+        ``bo.solvers.base._solve_eigenvalues``.
+    """
+
+    max_modes: int = 100
+    sigma: complex | None = None
+    use_sparse: bool = True
+
+
+@dataclass(frozen=True)
 class EigenResult:
     """Eigenvalues returned by a dispersion solve."""
 
@@ -26,17 +56,27 @@ class EigenResult:
 class ScipyEigenSolver:
     """Compatibility wrapper around the current SciPy eigenvalue routine."""
 
+    def __init__(self, options: EigenSolveOptions | None = None) -> None:
+        self.options = options
+
     def solve(self, operator: DispersionOperator) -> EigenResult:
         """Solve the operator eigenvalue problem."""
         sim = operator.config.to_legacy()
         nn = operator.matrix.shape[0]
+        options = self.options
+        sp = sim.sp
+        wg = sim.wg0
         nw = nn if sim.sp == 0 else min(nn, 10)
+        if options is not None:
+            sp = 1 if options.use_sparse else 0
+            nw = nn if not options.use_sparse else min(nn, options.max_modes)
+            wg = sim.wg0 if options.sigma is None else options.sigma
         omega = _solve_eigenvalues(
             operator.matrix,
             operator.mass_matrix,
-            sim.sp,
+            sp,
             nw,
-            sim.wg0,
+            wg,
             sim.iem,
             nn,
         )

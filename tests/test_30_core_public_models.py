@@ -9,6 +9,7 @@ from bo.public import (
     SolverConfig,
     Species,
     load_config,
+    load_simulation_config,
     run_simulation,
     solve_at,
 )
@@ -50,6 +51,49 @@ def test_manual_simulation_config_runs_like_loaded_config():
     loaded_results = run_simulation(loaded)
 
     np.testing.assert_allclose(manual_results["omega"], loaded_results["omega"])
+
+
+def test_load_simulation_config_returns_public_config_matching_legacy_file():
+    """TOML files should load into the same public config type users can build."""
+    public_config = load_simulation_config("examples/coldplasma/parameters.toml")
+    legacy_config = load_config("examples/coldplasma/parameters.toml")
+
+    assert isinstance(public_config, SimulationConfig)
+    assert public_config.to_legacy() == legacy_config
+
+    public_results = run_simulation(public_config)
+    legacy_results = run_simulation(legacy_config)
+
+    np.testing.assert_allclose(public_results["omega"], legacy_results["omega"])
+
+
+def test_run_simulation_uses_public_config_derived_state(monkeypatch):
+    """Public config runs should derive typed plasma/loss-cone state once."""
+    from bo.core.plasma import PlasmaState
+
+    calls = {"derive": 0}
+    config = SimulationConfig(
+        B0=1.0e-7,
+        species=(
+            Species(1.0, 1.0, 8.7e6, 0.002857, 0.002857),
+            Species(-1.0, 0.0005447, 8.7e6, 0.002857, 0.002857),
+        ),
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
+        scan=ScanConfig(a_range=(0.01, 0.01, 0.01)),
+        output_level=0,
+    )
+    original_derive = PlasmaState.derive
+
+    def counted_derive(self):
+        calls["derive"] += 1
+        return original_derive(self)
+
+    monkeypatch.setattr(PlasmaState, "derive", counted_derive)
+
+    results = run_simulation(config)
+
+    assert calls["derive"] == 1
+    assert results["omega"].size > 0
 
 
 def test_public_config_conversion_preserves_species_fields():

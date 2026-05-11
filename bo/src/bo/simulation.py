@@ -9,13 +9,12 @@ import time
 
 import numpy as np
 
-from bo.config.constants import KB
 from bo.config.io import load_config
 from bo.config.normalize import compute_normalization
 from bo.config.params import SimulationParams
+from bo.core.plasma import compute_losscone_state
 from bo.core.public_models import SimulationConfig
 from bo.physics.fluid import compute_fluid_params
-from bo.physics.losscone import compute_losscone_params
 from bo.physics.species import compute_species
 from bo.post.plot import plot_all
 from bo.solvers.base import build_scan_grid, sweep_parameters
@@ -41,41 +40,36 @@ def run_simulation(config: str | SimulationParams | SimulationConfig) -> dict:
     # --- Load configuration ---
     if isinstance(config, SimulationConfig):
         sim = config.to_legacy()
+        derived = config.to_plasma_state().derive()
+        species_data = list(derived.legacy_species)
+        norm = {
+            "wn": derived.normalization.frequency,
+            "kn": derived.normalization.wavenumber,
+        }
+        lcone_data = derived.losscone_state.legacy
     elif isinstance(config, SimulationParams):
         sim = config
+        species_data = compute_species(sim.species, sim.B0, sim.munit)
+        norm = compute_normalization(
+            species_data,
+            sim.norm_mode,
+            ion_species_indices=sim.ion_species_indices,
+        )
+        lcone_data = compute_losscone_state(species_data).legacy
     else:
         sim = load_config(config)
+        species_data = compute_species(sim.species, sim.B0, sim.munit)
+        norm = compute_normalization(
+            species_data,
+            sim.norm_mode,
+            ion_species_indices=sim.ion_species_indices,
+        )
+        lcone_data = compute_losscone_state(species_data).legacy
 
-    # --- Compute species physics ---
-    species_data = compute_species(sim.species, sim.B0, sim.munit)
     S = len(species_data)
-
-    # --- Normalization ---
-    norm = compute_normalization(
-        species_data,
-        sim.norm_mode,
-        ion_species_indices=sim.ion_species_indices,
-    )
     wn = norm["wn"]
     kn = norm["kn"]
     print(f"wn = {wn:.4e} rad/s, kn = {kn:.4e} 1/m")
-
-    # --- Loss cone parameters ---
-    alphas_arr = np.array([sp["alphas"] for sp in species_data])
-    Deltas_arr = np.array([sp["Deltas"] for sp in species_data])
-    Tps_arr = np.array([sp["Tps_SI"] for sp in species_data])
-    ms_arr = np.array([sp["ms_SI"] for sp in species_data])
-    vdsr_arr = np.array([sp["vdsr_SI"] for sp in species_data])
-    wcs_arr = np.array([sp["wcs"] for sp in species_data])
-
-    lcone_data = compute_losscone_params(
-        alphas_arr, Deltas_arr, Tps_arr, ms_arr, vdsr_arr, wcs_arr, KB
-    )
-
-    # Fix lmdTab: Tzs/Tpsab for each sub-distribution
-    Tzs_arr = np.array([sp["Tzs_SI"] for sp in species_data])
-    Tpsab = lcone_data["Tpsab"]
-    lcone_data["lmdTab"] = Tzs_arr[np.newaxis, :] / Tpsab
 
     # --- Mode selection ---
     iem = sim.iem

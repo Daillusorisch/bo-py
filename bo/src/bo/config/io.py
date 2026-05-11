@@ -170,6 +170,35 @@ def load_config(toml_path: str) -> SimulationParams:
     return params
 
 
+def load_simulation_config(toml_path: str):
+    """Load a TOML/bo.in configuration into the public simulation structure.
+
+    Role:
+        Gives file-based configuration the same object type as a manually
+        constructed BO run.
+
+    Formula:
+        This is a boundary conversion:
+            TOML or bo.in -> SimulationParams -> SimulationConfig
+        and does not compute derived plasma quantities or dispersion matrices.
+
+    Units:
+        Numeric values are copied exactly from the source file after the same
+        munit parsing used by ``load_config``.
+
+    Branch assumptions:
+        Compatibility parsing remains centralized in ``load_config`` until the
+        old parameter object is fully retired.
+
+    Reference:
+        Public architecture requirement that a config object can come from file
+        loading or manual construction.
+    """
+    from bo.core.public_models import SimulationConfig
+
+    return SimulationConfig.from_legacy(load_config(toml_path))
+
+
 def _parse_complex(s: str) -> complex:
     """Parse a complex number from string like '1.914+4.455i' or '1.914-4.455i'."""
     s = s.strip().replace(" ", "").replace("*", "")

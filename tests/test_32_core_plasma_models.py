@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from bo.core.plasma import PlasmaState
+from bo.core.plasma import LossConeState, PlasmaState
 from bo.core.public_models import Species
 from bo.core.units import UnitSystem
 from bo.public import PlasmaState as PublicPlasmaState
@@ -41,6 +41,8 @@ def test_plasma_state_derives_typed_species_and_normalization():
     assert derived.species[1].gyrofrequency < 0.0
     assert derived.normalization.frequency > 0.0
     assert derived.normalization.wavenumber > 0.0
+    assert derived.losscone_state.legacy["nrsab"].shape == (2,)
+    assert derived.losscone_state.lmdT.shape == (2, 2)
     np.testing.assert_allclose(
         derived.legacy_species[0]["wps"],
         derived.species[0].plasma_frequency,
@@ -50,3 +52,7 @@ def test_plasma_state_derives_typed_species_and_normalization():
 def test_core_models_are_publicly_exported():
     assert PublicUnitSystem.si().qe == UnitSystem.si().qe
     assert PublicPlasmaState is PlasmaState
+
+    from bo.core import LossConeState as CoreLossConeState
+
+    assert CoreLossConeState is LossConeState

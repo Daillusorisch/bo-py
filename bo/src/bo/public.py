@@ -5,15 +5,15 @@ current compatibility layer. It is a thin facade over the existing
 configuration loader and simulation runner while the internals are refactored.
 """
 
-from bo.config.io import load_config
+from bo.config.io import load_config, load_simulation_config
 from bo.config.params import SimulationParams, SpeciesParams
-from bo.core.plasma import DerivedPlasma, DerivedSpecies, Normalization, PlasmaState
+from bo.core.plasma import DerivedPlasma, DerivedSpecies, LossConeState, Normalization, PlasmaState
 from bo.core.public_models import ScanConfig, SimulationConfig, SolverConfig, Species
 from bo.core.solve import solve_at
 from bo.core.units import UnitSystem
 from bo.core.wave import WaveVector
 from bo.dispersion import DispersionOperator, EM3DModel, ES3DModel, FluidModel
-from bo.eigensolve import EigenResult, Mode, ModeMatcher, ScipyEigenSolver
+from bo.eigensolve import EigenResult, EigenSolveOptions, Mode, ModeMatcher, ScipyEigenSolver
 from bo.scan import DispersionScanner, ScanPoint, ScanResult
 from bo.simulation import run_simulation
 
@@ -25,7 +25,9 @@ __all__ = [
     "DerivedSpecies",
     "ES3DModel",
     "EigenResult",
+    "EigenSolveOptions",
     "FluidModel",
+    "LossConeState",
     "Mode",
     "ModeMatcher",
     "Normalization",
@@ -42,6 +44,7 @@ __all__ = [
     "UnitSystem",
     "WaveVector",
     "load_config",
+    "load_simulation_config",
     "run_simulation",
     "solve_at",
 ]

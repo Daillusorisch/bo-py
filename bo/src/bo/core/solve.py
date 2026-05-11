@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import numpy as np
-
-from bo.config.constants import KB
 from bo.config.normalize import compute_normalization
 from bo.config.params import SimulationParams
+from bo.core.plasma import compute_losscone_state
 from bo.core.public_models import SimulationConfig
 from bo.physics.fluid import compute_fluid_params
-from bo.physics.losscone import compute_losscone_params
 from bo.physics.species import compute_species
 from bo.solvers.base import _solve_eigenvalues
 from bo.solvers.em3d import build_em3d_matrix
@@ -42,15 +39,24 @@ def solve_at(config: SimulationParams | SimulationConfig, *, kx: float, kz: floa
     Reference:
         Current ``bo.simulation.run_simulation`` setup and ``bo.solvers.base``.
     """
-    sim = config.to_legacy() if isinstance(config, SimulationConfig) else config
-    species_data = compute_species(sim.species, sim.B0, sim.munit)
-    norm = compute_normalization(
-        species_data,
-        sim.norm_mode,
-        ion_species_indices=sim.ion_species_indices,
-    )
-
-    lcone_data = _compute_losscone_data(species_data)
+    if isinstance(config, SimulationConfig):
+        sim = config.to_legacy()
+        derived = config.to_plasma_state().derive()
+        species_data = list(derived.legacy_species)
+        lcone_data = derived.losscone_state.legacy
+        norm = {
+            "wn": derived.normalization.frequency,
+            "kn": derived.normalization.wavenumber,
+        }
+    else:
+        sim = config
+        species_data = compute_species(sim.species, sim.B0, sim.munit)
+        norm = compute_normalization(
+            species_data,
+            sim.norm_mode,
+            ion_species_indices=sim.ion_species_indices,
+        )
+        lcone_data = _compute_losscone_data(species_data)
     matrix, mass_matrix = _build_matrix(sim, species_data, lcone_data, kx, kz)
     nn = matrix.shape[0]
     nw = nn if sim.sp == 0 else min(nn, 10)
@@ -75,20 +81,7 @@ def solve_at(config: SimulationParams | SimulationConfig, *, kx: float, kz: floa
 
 def _compute_losscone_data(species_data: list[dict]) -> dict:
     """Compute loss-cone data in the same form used by the legacy solvers."""
-    lcone_data = compute_losscone_params(
-        np.array([sp["alphas"] for sp in species_data]),
-        np.array([sp["Deltas"] for sp in species_data]),
-        np.array([sp["Tps_SI"] for sp in species_data]),
-        np.array([sp["ms_SI"] for sp in species_data]),
-        np.array([sp["vdsr_SI"] for sp in species_data]),
-        np.array([sp["wcs"] for sp in species_data]),
-        KB,
-    )
-    lcone_data["lmdTab"] = (
-        np.array([sp["Tzs_SI"] for sp in species_data])[np.newaxis, :]
-        / lcone_data["Tpsab"]
-    )
-    return lcone_data
+    return compute_losscone_state(species_data).legacy
 
 
 def _build_matrix(

@@ -47,6 +47,46 @@ class Species:
     collision_frequency: float = 0.0
     magnetized: bool = True
 
+    @classmethod
+    def from_legacy(cls, params: SpeciesParams) -> Species:
+        """Create a public species model from a legacy species record.
+
+        Role:
+            Provides the inverse boundary adapter to ``to_legacy`` so TOML and
+            legacy ``bo.in`` inputs can become the same typed object users build
+            manually.
+
+        Formula:
+            This is a field-preserving mapping from legacy symbols
+            q,m,n,Tz,Tp,alpha,Delta,vdz,vdx,vdy,vdr,nu,m_or_u into named
+            public fields. No derived plasma physics is computed here.
+
+        Units:
+            Values are copied without conversion and therefore keep the unit
+            convention of the source config.
+
+        Branch assumptions:
+            Any nonzero legacy ``magnetized`` flag maps to ``True``.
+
+        Reference:
+            Legacy ``SpeciesParams`` and the public config-object requirement.
+        """
+        return cls(
+            charge_number=params.q,
+            mass_number=params.m,
+            density=params.n,
+            temperature_parallel=params.Tz,
+            temperature_perp=params.Tp,
+            losscone_alpha=params.alpha,
+            losscone_delta=params.Delta,
+            drift_parallel=params.vdz,
+            drift_x=params.vdx,
+            drift_y=params.vdy,
+            ring_drift=params.vdr,
+            collision_frequency=params.nu,
+            magnetized=bool(params.magnetized),
+        )
+
     def to_legacy(self) -> SpeciesParams:
         """Convert to the current solver's legacy species parameter object."""
         return SpeciesParams(
@@ -98,6 +138,36 @@ class SolverConfig:
         """Return the legacy integer solver mode."""
         return {"es3d": 0, "em3d": 1, "darwin": 2, "fluid": 3}[self.model]
 
+    @classmethod
+    def from_legacy(cls, params: SimulationParams) -> SolverConfig:
+        """Create a public solver config from legacy simulation controls.
+
+        Role:
+            Converts old integer model selection into named solver choices for
+            public code while preserving numerical controls.
+
+        Formula:
+            Legacy iem maps as 0 -> es3d, 1 -> em3d, 2 -> darwin, 3 -> fluid.
+
+        Units:
+            Solver controls are dimensionless.
+
+        Branch assumptions:
+            File-loaded configs currently select the NumPy compatibility
+            backend because TOML does not yet encode backend choice.
+
+        Reference:
+            Legacy ``SimulationParams.iem/N/J/imethod`` fields.
+        """
+        model = {0: "es3d", 1: "em3d", 2: "darwin", 3: "fluid"}[params.iem]
+        return cls(
+            model=model,
+            backend="numpy",
+            harmonics=params.N,
+            j_poles=params.J,
+            method=params.imethod,
+        )
+
 
 @dataclass(frozen=True)
 class ScanConfig:
@@ -126,6 +196,37 @@ class ScanConfig:
     b_range: tuple[float, float, float] = (0.0, 0.0, 1.0)
     log_a: bool = False
     log_b: bool = False
+
+    @classmethod
+    def from_legacy(cls, params: SimulationParams) -> ScanConfig:
+        """Create a public scan config from legacy scan controls.
+
+        Role:
+            Names the two BO scan axes without changing the legacy scan
+            semantics.
+
+        Formula:
+            The triples pa_range and pb_range are copied as
+            (start, stop, step) for parameters ipa and ipb.
+
+        Units:
+            Values keep the normalized scan units expected by legacy BO.
+
+        Branch assumptions:
+            Parameter codes are intentionally preserved during this migration
+            phase because the matrix scan implementation still consumes them.
+
+        Reference:
+            Legacy ``SimulationParams`` scan fields.
+        """
+        return cls(
+            parameter_a=params.ipa,
+            parameter_b=params.ipb,
+            a_range=params.pa_range,
+            b_range=params.pb_range,
+            log_a=params.iloga,
+            log_b=params.ilogb,
+        )
 
 
 @dataclass(frozen=True)
@@ -163,6 +264,48 @@ class SimulationConfig:
     munit: float = 1.6726219e-27
     normalization_mode: str = "default"
     ion_species_indices: tuple[int, ...] | None = None
+
+    @classmethod
+    def from_legacy(cls, params: SimulationParams) -> SimulationConfig:
+        """Create a public simulation config from legacy TOML/bo.in params.
+
+        Role:
+            Makes file-loaded and manually constructed simulations share the
+            same public structure.
+
+        Formula:
+            The conversion preserves user-authored inputs only:
+            plasma species, B0, solver controls, scan controls, output path,
+            unit mass, and normalization selection. No dispersion matrix is
+            built and no derived quantities are evaluated.
+
+        Units:
+            Values keep the same unit convention as the loaded file. Unit
+            conversion remains explicit in later physics derivation steps.
+
+        Branch assumptions:
+            Legacy fields that are not yet represented publicly, such as
+            sparse eigensolver mode and plotting y-limits, stay available on
+            ``SimulationParams`` but are outside this typed compatibility
+            surface for now.
+
+        Reference:
+            Architecture requirement that configs can come from files or manual
+            construction.
+        """
+        return cls(
+            B0=params.B0,
+            species=tuple(Species.from_legacy(sp) for sp in params.species),
+            solver=SolverConfig.from_legacy(params),
+            scan=ScanConfig.from_legacy(params),
+            output_level=params.iout,
+            savepath=params.savepath,
+            munit=params.munit,
+            normalization_mode=params.norm_mode,
+            ion_species_indices=tuple(params.ion_species_indices)
+            if params.ion_species_indices is not None
+            else None,
+        )
 
     def to_legacy(self) -> SimulationParams:
         """Convert this public config to the existing solver config."""

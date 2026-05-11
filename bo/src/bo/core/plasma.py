@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
+
+from bo.config.constants import KB
 from bo.config.normalize import compute_normalization
 from bo.core.public_models import Species
 from bo.core.units import UnitSystem
+from bo.physics.losscone import compute_losscone_params
 from bo.physics.species import compute_species
 
 
@@ -37,6 +41,45 @@ class DerivedSpecies:
 
 
 @dataclass(frozen=True)
+class LossConeState:
+    """Typed loss-cone distribution state plus compatibility arrays.
+
+    Role:
+        Centralizes the two-component loss-cone/ring-beam distribution data
+        needed by EM3D and ES3D matrix builders.
+
+    Formula:
+        For each species s, the loss-cone decomposition has ratios r_sa and
+        r_sb, perpendicular temperatures T_perp,sa/T_perp,sb, and
+
+            lambda_T,ab = T_parallel,s / T_perp,ab.
+
+        The legacy dictionary contains the full array set produced by
+        ``compute_losscone_params``: nrsab, rsab, Tpsab, vtpsab, rhocsab, bsab,
+        Asab, and lmdTab.
+
+    Units:
+        Temperature arrays are in Kelvin-equivalent units used by the existing
+        BO physics layer; velocities are in the active BO speed unit.
+
+    Branch assumptions:
+        The first branch is always present. The second branch contributes only
+        when alpha != 1 and Delta != 1 for the species.
+
+    Reference:
+        Legacy ``bo_initialize.m`` loss-cone setup and current
+        ``bo.physics.losscone.compute_losscone_params``.
+    """
+
+    legacy: dict
+
+    @property
+    def lmdT(self) -> np.ndarray:
+        """Return lambda_T,ab = T_parallel,s / T_perp,ab."""
+        return self.legacy["lmdTab"]
+
+
+@dataclass(frozen=True)
 class DerivedPlasma:
     """Typed derived plasma plus legacy compatibility data."""
 
@@ -44,6 +87,7 @@ class DerivedPlasma:
     B0: float
     units: UnitSystem
     normalization: Normalization
+    losscone_state: LossConeState
     legacy_species: tuple[dict, ...]
 
 
@@ -84,6 +128,7 @@ class PlasmaState:
             self.B0,
             self.units.munit,
         )
+        losscone_state = compute_losscone_state(list(legacy_species))
         norm = compute_normalization(
             legacy_species,
             self.normalization_mode,
@@ -116,5 +161,47 @@ class PlasmaState:
                 mode=self.normalization_mode,
                 ion_species_indices=self.ion_species_indices,
             ),
+            losscone_state=losscone_state,
             legacy_species=tuple(legacy_species),
         )
+
+
+def compute_losscone_state(species_data: list[dict]) -> LossConeState:
+    """Compute the typed loss-cone state from derived species dictionaries.
+
+    Role:
+        Provides one canonical bridge from derived species quantities into the
+        loss-cone arrays consumed by current matrix builders.
+
+    Formula:
+        The helper delegates the branch ratios and perpendicular temperatures to
+        ``compute_losscone_params``, then fills the physical anisotropy array
+
+            lmdTab[a, s] = T_parallel,s / T_perp,ab[a, s].
+
+    Units:
+        Inputs must be the dictionaries returned by ``compute_species`` in the
+        same unit system as the target solve.
+
+    Branch assumptions:
+        This retains the legacy two-branch loss-cone representation while
+        making the construction a single typed core operation.
+
+    Reference:
+        The duplicate setup previously present in ``bo.simulation`` and
+        ``bo.core.solve``.
+    """
+    legacy = compute_losscone_params(
+        np.array([sp["alphas"] for sp in species_data]),
+        np.array([sp["Deltas"] for sp in species_data]),
+        np.array([sp["Tps_SI"] for sp in species_data]),
+        np.array([sp["ms_SI"] for sp in species_data]),
+        np.array([sp["vdsr_SI"] for sp in species_data]),
+        np.array([sp["wcs"] for sp in species_data]),
+        KB,
+    )
+    legacy["lmdTab"] = (
+        np.array([sp["Tzs_SI"] for sp in species_data])[np.newaxis, :]
+        / legacy["Tpsab"]
+    )
+    return LossConeState(legacy=legacy)

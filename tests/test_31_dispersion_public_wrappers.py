@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 from bo.public import (
     DispersionScanner,
+    EigenSolveOptions,
     EM3DModel,
     ES3DModel,
     FluidModel,
@@ -47,6 +48,41 @@ def test_em3d_model_and_eigensolver_solve_one_point():
     assert result.omega.size > 0
     assert operator.matrix.shape == result.matrix_shape
     assert np.isfinite(result.omega).all()
+
+
+def test_scipy_eigensolver_accepts_explicit_options():
+    config = _cold_config()
+    operator = EM3DModel(config).build_operator(WaveVector(kx=1e-30, kz=1e-4))
+
+    result = ScipyEigenSolver(
+        EigenSolveOptions(max_modes=4, sigma=1.0j, use_sparse=False)
+    ).solve(operator)
+
+    assert result.omega.size == operator.matrix.shape[0]
+
+
+def test_em3d_model_uses_jax_backend_when_requested():
+    numpy_config = _cold_config()
+    jax_config = SimulationConfig(
+        B0=numpy_config.B0,
+        species=numpy_config.species,
+        solver=SolverConfig(model="em3d", backend="jax", harmonics=1, j_poles=8),
+        output_level=0,
+    )
+
+    k = WaveVector(kx=1e-30, kz=1e-4)
+    numpy_operator = EM3DModel(numpy_config).build_operator(k)
+    jax_operator = EM3DModel(jax_config).build_operator(k)
+
+    assert jax_operator.backend_name == "jax"
+    max_matrix_diff = np.max(
+        np.abs(jax_operator.matrix.toarray() - numpy_operator.matrix.toarray())
+    )
+    assert max_matrix_diff < 0.01
+
+    jax_result = ScipyEigenSolver().solve(jax_operator)
+    assert jax_result.omega.size > 0
+    assert np.isfinite(jax_result.omega).all()
 
 
 def test_es3d_model_and_fluid_model_solve_one_point():
