@@ -10,10 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from bo.config.constants import KB
 from bo.core.public_models import SimulationConfig
-from bo.physics.losscone import compute_losscone_params
-from bo.physics.species import compute_species
 
 from wavek.classify import classify_all
 from wavek.core import scan_grid
@@ -56,20 +53,9 @@ def find_k_for_observation(
         WaveK migration plan from direct BO internals to BO public functions.
     """
     sim = observation.plasma.to_legacy()
-    species_data = compute_species(sim.species, sim.B0, sim.munit)
-    lcone_data = compute_losscone_params(
-        np.array([sp["alphas"] for sp in species_data]),
-        np.array([sp["Deltas"] for sp in species_data]),
-        np.array([sp["Tps_SI"] for sp in species_data]),
-        np.array([sp["ms_SI"] for sp in species_data]),
-        np.array([sp["vdsr_SI"] for sp in species_data]),
-        np.array([sp["wcs"] for sp in species_data]),
-        KB,
-    )
-    lcone_data["lmdTab"] = (
-        np.array([sp["Tzs_SI"] for sp in species_data])[np.newaxis, :]
-        / lcone_data["Tpsab"]
-    )
+    derived = observation.plasma.to_plasma_state().derive()
+    species_data = list(derived.legacy_species)
+    lcone_data = derived.losscone_state.legacy
     return find_k(
         observation.omega,
         species_data,

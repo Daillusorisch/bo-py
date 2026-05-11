@@ -22,6 +22,7 @@ import scipy.sparse.linalg
 from bo.config import constants as consts
 from bo.config.constants import reset_to_si
 from bo.config.params import SpeciesParams
+from bo.core.public_models import ScanConfig, SimulationConfig, SolverConfig, Species
 from bo.physics.losscone import compute_losscone_params
 from bo.physics.species import compute_species
 from numpy import sqrt
@@ -53,17 +54,55 @@ def _vdc(v_kms: float) -> float:
 # Paper Table 1 parameters → bo species_data
 # ══════════════════════════════════════════════════════════════════════
 
-def build_table1_species(B0_T: float, enforce_neutrality: bool = False) -> tuple[list, dict, float, float]:
-    """Build sd, lc from paper Table 1 (23:03-23:08).
+def build_table1_config(
+    B0_T: float,
+    enforce_neutrality: bool = False,
+    backend: str = "numpy",
+) -> SimulationConfig:
+    """Build a public BO config from Jin 2024 Table 1.
 
-    Table columns: N0 (cm^-3), vt_perp (km/s), vt_par (km/s),
-                   vd_perp (km/s), vd_par (km/s).
+    Role:
+        Represents the paper's fitted multi-component plasma as the same
+        Pythonic ``SimulationConfig`` type used by the public BO entry points.
 
-    If enforce_neutrality, scales electron densities so total
-    electron charge equals total proton charge (paper's multi-component
-    fits don't guarantee charge neutrality).
+    Formula:
+        Table columns N0, vt_perp, vt_parallel, vd_perp, vd_parallel are
+        converted to BO inputs:
+
+            n[m^-3] = N0[cm^-3] * 1e6
+            T[eV] = m * vt^2 / (2 e)
+            v_d/c0 = vd[km/s] * 1e3 / c0.
+
+    Units:
+        B0 is Tesla, densities are SI m^-3 in the resulting config,
+        temperatures are eV, and drifts use the current BO v/c convention.
+
+    Branch assumptions:
+        All Table 1 populations are magnetized bi-Maxwellian components with
+        no loss-cone correction: alpha=1 and Delta=1. If requested, electron
+        densities are scaled to enforce charge neutrality.
+
+    Reference:
+        Jin et al. 2024 ApJ 975, 159, Table 1.
     """
-    munit = MP
+    legacy_species = _build_table1_species_params(enforce_neutrality)
+    return SimulationConfig(
+        B0=B0_T,
+        species=tuple(Species.from_legacy(sp) for sp in legacy_species),
+        solver=SolverConfig(model="em3d", backend=backend, harmonics=3, j_poles=8, method=1),
+        scan=ScanConfig(
+            parameter_a=1,
+            parameter_b=1,
+            a_range=(0.03, 0.50, 0.024736842105263157),
+            b_range=(0.0, 0.0, 1.0),
+        ),
+        output_level=0,
+        munit=MP,
+    )
+
+
+def _build_table1_species_params(enforce_neutrality: bool = False) -> list[SpeciesParams]:
+    """Build legacy species input rows from Jin 2024 Table 1."""
     species_list = []
 
     # H+ (4 components) — each as separate SpeciesParams
@@ -107,6 +146,22 @@ def build_table1_species(B0_T: float, enforce_neutrality: bool = False) -> tuple
             for sp in species_list:
                 if sp.q < 0:
                     sp.n *= scale
+
+    return species_list
+
+
+def build_table1_species(B0_T: float, enforce_neutrality: bool = False) -> tuple[list, dict, float, float]:
+    """Build sd, lc from paper Table 1 (23:03-23:08).
+
+    Table columns: N0 (cm^-3), vt_perp (km/s), vt_par (km/s),
+                   vd_perp (km/s), vd_par (km/s).
+
+    If enforce_neutrality, scales electron densities so total
+    electron charge equals total proton charge (paper's multi-component
+    fits don't guarantee charge neutrality).
+    """
+    munit = MP
+    species_list = _build_table1_species_params(enforce_neutrality)
 
     sd = compute_species(species_list, B0_T, munit)
 
@@ -236,7 +291,14 @@ def main():
     # N=3, imethod=1 matches PDRK standard and our working config
     N_default = 3
     imethod = 1
-    sd, lc, wn_rads, kn_radpm = build_table1_species(B0)
+    config = build_table1_config(B0)
+    derived = config.to_plasma_state().derive()
+    sd = list(derived.legacy_species)
+    lc = derived.losscone_state.legacy
+    # Paper Figure 3(c) normalizes by proton gyrofrequency and by the
+    # incident-solar-wind proton inertial scale, not by BO's default total
+    # normalization. Keep this explicit so the plotted axes match the paper.
+    _, _, wn_rads, kn_radpm = build_table1_species(B0)
 
     print("\nConfiguration:")
     print(f"  B0 = {B0*1e9:.1f} nT")

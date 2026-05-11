@@ -37,3 +37,23 @@ def test_jin2024_dispersion_smoke_is_finite_and_growing():
     assert np.isfinite(wr_n).all()
     assert np.isfinite(wi_n).all()
     assert np.max(wi_n) > 0.0
+
+
+def test_jin2024_public_config_matches_legacy_species_builder():
+    jin = _load_jin_module()
+    species_data, losscone_data, _, _ = jin.build_table1_species(6.5e-9)
+    config = jin.build_table1_config(6.5e-9)
+
+    derived = config.to_plasma_state().derive()
+
+    assert config.solver.model == "em3d"
+    assert config.solver.backend == "numpy"
+    assert len(derived.species) == 9
+    np.testing.assert_allclose(
+        [sp["wps"] for sp in derived.legacy_species],
+        [sp["wps"] for sp in species_data],
+    )
+    np.testing.assert_allclose(
+        derived.losscone_state.legacy["lmdTab"],
+        losscone_data["lmdTab"],
+    )

@@ -192,3 +192,38 @@ def test_wavek_observation_accepts_public_bo_config():
     )
 
     assert isinstance(result, list)
+
+
+def test_wavek_observation_uses_public_derived_state(monkeypatch):
+    """WaveK observation entry should reuse BO public plasma derivation."""
+    from bo.core.plasma import PlasmaState
+    from wavek.api import WaveObservation, find_k_for_observation
+
+    calls = {"derive": 0}
+    config = SimulationConfig(
+        B0=1.0e-7,
+        species=(
+            Species(1.0, 1.0, 8.7e6, 0.002857, 0.002857),
+            Species(-1.0, 0.0005447, 8.7e6, 0.002857, 0.002857),
+        ),
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
+        output_level=0,
+    )
+    omega = solve_at(config, kx=1e-30, kz=1e-4)["omega"][0]
+    original_derive = PlasmaState.derive
+
+    def counted_derive(self):
+        calls["derive"] += 1
+        return original_derive(self)
+
+    monkeypatch.setattr(PlasmaState, "derive", counted_derive)
+
+    result = find_k_for_observation(
+        WaveObservation(omega=omega, plasma=config),
+        n_k=3,
+        n_theta=3,
+        do_classify=False,
+    )
+
+    assert calls["derive"] == 1
+    assert isinstance(result, list)
