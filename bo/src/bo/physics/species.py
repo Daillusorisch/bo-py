@@ -18,6 +18,7 @@ def compute_species(
     species_list: list[SpeciesParams],
     B0: float,
     munit: float,
+    units=None,
 ) -> list[dict]:
     """Compute all derived plasma quantities for each species.
 
@@ -34,6 +35,11 @@ def compute_species(
             betasz, betasp, cAs, rhoms, Psz, Psp
             lmdT (Tzs / Tps)
     """
+    c2 = constants.C2 if units is None else units.c2
+    epsilon0 = constants.EPSILON0 if units is None else units.epsilon0
+    mu0 = constants.MU0 if units is None else units.mu0
+    kB = constants.KB if units is None else units.kB
+    qe = constants.QE if units is None else units.qe
     S = len(species_list)
     # Arrays
     qs = np.zeros(S, dtype=float)
@@ -65,39 +71,39 @@ def compute_species(
         alphas[s] = sp.alpha
         Deltas[s] = sp.Delta
 
-    # Convert to SI (or normalized) using dynamic constants
-    qs_SI = qs * constants.QE
+    # Convert to SI (or normalized) using the explicit unit-system value.
+    qs_SI = qs * qe
     ms_SI = ms * munit
-    Tzs_SI = Tzs * constants.QE / constants.KB
-    Tps_SI = Tps * constants.QE / constants.KB
-    vdsz_SI = vdsz * sqrt(constants.C2)
-    vdsx_SI = vdsx * sqrt(constants.C2)
-    vdsy_SI = vdsy * sqrt(constants.C2)
-    vdsr_SI = vdsr * sqrt(constants.C2)
+    Tzs_SI = Tzs * qe / kB
+    Tps_SI = Tps * qe / kB
+    vdsz_SI = vdsz * sqrt(c2)
+    vdsx_SI = vdsx * sqrt(c2)
+    vdsy_SI = vdsy * sqrt(c2)
+    vdsr_SI = vdsr * sqrt(c2)
 
     # Derived quantities
-    vtzs = sqrt(2.0 * constants.KB * Tzs_SI / ms_SI)
-    vtps = sqrt(2.0 * constants.KB * Tps_SI / ms_SI)
-    lambdaDs = sqrt(constants.EPSILON0 * constants.KB * Tzs_SI / (ns * qs_SI**2))
+    vtzs = sqrt(2.0 * kB * Tzs_SI / ms_SI)
+    vtps = sqrt(2.0 * kB * Tps_SI / ms_SI)
+    lambdaDs = sqrt(epsilon0 * kB * Tzs_SI / (ns * qs_SI**2))
     kDs = 1.0 / lambdaDs
-    wps = sqrt(ns * qs_SI**2 / ms_SI / constants.EPSILON0)
+    wps = sqrt(ns * qs_SI**2 / ms_SI / epsilon0)
     wcs = B0 * qs_SI / ms_SI
     with np.errstate(divide="ignore", invalid="ignore"):
-        rhocs = np.where(wcs != 0.0, sqrt(constants.KB * Tps_SI / ms_SI) / wcs, 0.0)
+        rhocs = np.where(wcs != 0.0, sqrt(kB * Tps_SI / ms_SI) / wcs, 0.0)
 
     # Beta values
     betasz = np.zeros(S, dtype=float)
     betasp = np.zeros(S, dtype=float)
     if B0 != 0.0:
-        betasz = 2.0 * constants.MU0 * constants.KB * ns * Tzs_SI / (B0**2)
-        betasp = 2.0 * constants.MU0 * constants.KB * ns * Tps_SI / (B0**2)
+        betasz = 2.0 * mu0 * kB * ns * Tzs_SI / (B0**2)
+        betasp = 2.0 * mu0 * kB * ns * Tps_SI / (B0**2)
 
     rhoms = ms_SI * ns
-    Psz = constants.KB * ns * Tzs_SI
-    Psp = constants.KB * ns * Tps_SI
+    Psz = kB * ns * Tzs_SI
+    Psp = kB * ns * Tps_SI
     cAs = np.zeros(S, dtype=float)
     with np.errstate(divide="ignore", invalid="ignore"):
-        cAs = B0 / sqrt(constants.MU0 * ms_SI * ns)
+        cAs = B0 / sqrt(mu0 * ms_SI * ns)
 
     lmdT = Tzs_SI / Tps_SI
 

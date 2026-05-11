@@ -127,8 +127,9 @@ class PlasmaState:
             [sp.to_legacy() for sp in self.species],
             self.B0,
             self.units.munit,
+            units=self.units,
         )
-        losscone_state = compute_losscone_state(list(legacy_species))
+        losscone_state = compute_losscone_state(list(legacy_species), units=self.units)
         norm = compute_normalization(
             legacy_species,
             self.normalization_mode,
@@ -166,7 +167,7 @@ class PlasmaState:
         )
 
 
-def compute_losscone_state(species_data: list[dict]) -> LossConeState:
+def compute_losscone_state(species_data: list[dict], units: UnitSystem | None = None) -> LossConeState:
     """Compute the typed loss-cone state from derived species dictionaries.
 
     Role:
@@ -198,7 +199,7 @@ def compute_losscone_state(species_data: list[dict]) -> LossConeState:
         np.array([sp["ms_SI"] for sp in species_data]),
         np.array([sp["vdsr_SI"] for sp in species_data]),
         np.array([sp["wcs"] for sp in species_data]),
-        KB,
+        KB if units is None else units.kB,
     )
     legacy["lmdTab"] = (
         np.array([sp["Tzs_SI"] for sp in species_data])[np.newaxis, :]

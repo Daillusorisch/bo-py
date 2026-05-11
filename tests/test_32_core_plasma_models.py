@@ -23,6 +23,43 @@ def test_unit_system_factories_are_value_objects():
     assert normalized.me == 1.0 / 900.0
 
 
+def test_plasma_state_uses_explicit_unit_system_without_global_mutation():
+    from bo.config import constants
+    from bo.config.constants import reset_to_si
+
+    reset_to_si()
+    before_c2 = constants.C2
+    normalized = UnitSystem.normalized_c300_mass_ratio_900()
+    plasma = PlasmaState(
+        B0=1.0,
+        units=normalized,
+        species=(Species(1.0, 1.0, 1.0, 1.0, 1.0),),
+    )
+
+    derived = plasma.derive()
+
+    assert constants.C2 == before_c2
+    assert derived.species[0].charge == 1.0
+    assert derived.species[0].mass == 1.0
+    assert derived.species[0].thermal_parallel == np.sqrt(2.0)
+
+
+def test_compute_species_default_units_follow_current_legacy_globals():
+    from bo.config.constants import apply_normalized_units, reset_to_si
+    from bo.config.params import SpeciesParams
+    from bo.physics.species import compute_species
+
+    try:
+        apply_normalized_units()
+        derived = compute_species([SpeciesParams(1.0, 1.0, 1.0, 1.0, 1.0)], 1.0, 1.0)
+
+        assert derived[0]["qs_SI"] == 1.0
+        assert derived[0]["ms_SI"] == 1.0
+        assert derived[0]["vtzs"] == np.sqrt(2.0)
+    finally:
+        reset_to_si()
+
+
 def test_plasma_state_derives_typed_species_and_normalization():
     plasma = PlasmaState(
         B0=1.0e-7,
