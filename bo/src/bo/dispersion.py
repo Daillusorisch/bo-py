@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from bo.core.public_models import SimulationConfig
+from bo.core.runtime import runtime_config
 from bo.core.solve import _build_matrix
 from bo.core.wave import WaveVector
 
@@ -30,7 +31,7 @@ class _LegacyModel:
 
     def build_operator(self, k: WaveVector) -> DispersionOperator:
         """Build the operator at one wave vector."""
-        sim = self.config.to_legacy()
+        sim = runtime_config(self.config)
         derived = self.config.to_plasma_state().derive()
         species_data = list(derived.legacy_species)
         lcone_data = derived.losscone_state.legacy
@@ -79,7 +80,7 @@ class EM3DModel(_LegacyModel):
             ``bo.solvers.em3d.build_em3d_matrix`` and
             ``bo.solvers.em3d_jax.build_em3d_matrix_jax``.
         """
-        if sim.iem in (1, 2) and self.config.solver.backend == "jax":
+        if sim.model_id in (1, 2) and self.config.solver.backend == "jax":
             from bo.solvers.em3d_jax import build_em3d_matrix_jax
 
             return build_em3d_matrix_jax(
@@ -87,10 +88,10 @@ class EM3DModel(_LegacyModel):
                 k.kz,
                 species_data,
                 lcone_data,
-                J=sim.J,
-                N_default=sim.N,
-                iem=sim.iem,
-                imethod=sim.imethod,
+                J=sim.j_poles,
+                N_default=sim.harmonics,
+                iem=sim.model_id,
+                imethod=sim.method,
             )
         return super()._build_matrix(sim, species_data, lcone_data, k)
 

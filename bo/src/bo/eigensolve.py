@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from bo.core.runtime import runtime_config
 from bo.dispersion import DispersionOperator
 from bo.solvers.base import _solve_eigenvalues
 
@@ -61,23 +62,23 @@ class ScipyEigenSolver:
 
     def solve(self, operator: DispersionOperator) -> EigenResult:
         """Solve the operator eigenvalue problem."""
-        sim = operator.config.to_legacy()
+        sim = runtime_config(operator.config)
         nn = operator.matrix.shape[0]
         options = self.options
-        sp = sim.sp
-        wg = sim.wg0
-        nw = nn if sim.sp == 0 else min(nn, 10)
+        sp = sim.sparse_mode
+        wg = sim.initial_guess
+        nw = nn if sim.sparse_mode == 0 else min(nn, 10)
         if options is not None:
             sp = 1 if options.use_sparse else 0
             nw = nn if not options.use_sparse else min(nn, options.max_modes)
-            wg = sim.wg0 if options.sigma is None else options.sigma
+            wg = sim.initial_guess if options.sigma is None else options.sigma
         omega = _solve_eigenvalues(
             operator.matrix,
             operator.mass_matrix,
             sp,
             nw,
             wg,
-            sim.iem,
+            sim.model_id,
             nn,
         )
         return EigenResult(omega=omega, operator=operator)

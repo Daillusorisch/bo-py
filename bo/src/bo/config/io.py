@@ -91,6 +91,7 @@ def load_simulation_config(toml_path: str):
     munit_val = _parse_munit(sim_data.get("munit", 1.6726219e-27))
     pa_range = tuple(sim_data.get("pa_range", (0.01, 1.0, 0.01)))
     pb_range = tuple(sim_data.get("pb_range", (0.0, 0.0, 1.0)))
+    initial_guess = _parse_complex(sim_data.get("wg0", "0+0j"))
 
     from bo.core.units import UnitSystem
 
@@ -124,6 +125,10 @@ def load_simulation_config(toml_path: str):
         ion_species_indices=tuple(normalization_data.get(
             "ion_species_indices", sim_data.get("ion_species_indices")
         ) or ()),
+        sparse_mode=sim_data.get("sp", 0),
+        initial_guess=initial_guess,
+        gamma_parallel=sim_data.get("gamma0_para", 1.0),
+        gamma_perp=sim_data.get("gamma0_perp", 1.0),
     )
 
 

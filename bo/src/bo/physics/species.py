@@ -11,11 +11,10 @@ import numpy as np
 from numpy import sqrt
 
 from bo.config import constants
-from bo.config.params import SpeciesParams
 
 
 def compute_species(
-    species_list: list[SpeciesParams],
+    species_list,
     B0: float,
     munit: float,
     units=None,
@@ -23,7 +22,7 @@ def compute_species(
     """Compute all derived plasma quantities for each species.
 
     Args:
-        species_list: List of SpeciesParams (raw input).
+        species_list: Iterable of public Species input models.
         B0: Background magnetic field (Tesla).
         munit: Unit mass (kg), for converting dimensionless mass to kg.
 
@@ -57,19 +56,19 @@ def compute_species(
     Deltas = np.zeros(S, dtype=float)
 
     for s, sp in enumerate(species_list):
-        qs[s] = sp.q
-        ms[s] = sp.m
-        ns[s] = sp.n
-        Tzs[s] = sp.Tz
-        Tps[s] = sp.Tp
-        vdsz[s] = sp.vdz
-        vdsx[s] = sp.vdx
-        vdsy[s] = sp.vdy
-        vdsr[s] = sp.vdr
-        nus[s] = sp.nu
-        magnetized[s] = sp.magnetized if B0 != 0.0 else 0
-        alphas[s] = sp.alpha
-        Deltas[s] = sp.Delta
+        qs[s] = sp.charge_number
+        ms[s] = sp.mass_number
+        ns[s] = sp.density
+        Tzs[s] = sp.temperature_parallel
+        Tps[s] = sp.temperature_perp
+        vdsz[s] = sp.drift_parallel
+        vdsx[s] = sp.drift_x
+        vdsy[s] = sp.drift_y
+        vdsr[s] = sp.ring_drift
+        nus[s] = sp.collision_frequency
+        magnetized[s] = int(sp.magnetized) if B0 != 0.0 else 0
+        alphas[s] = sp.losscone_alpha
+        Deltas[s] = sp.losscone_delta
 
     # Convert to SI (or normalized) using the explicit unit-system value.
     qs_SI = qs * qe

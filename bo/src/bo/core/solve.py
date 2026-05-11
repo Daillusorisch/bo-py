@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from bo.config.params import SimulationParams
 from bo.core.public_models import SimulationConfig
+from bo.core.runtime import RuntimeConfig, runtime_config
 from bo.physics.fluid import compute_fluid_params
 from bo.solvers.base import _solve_eigenvalues
 from bo.solvers.em3d import build_em3d_matrix
@@ -37,7 +37,7 @@ def solve_at(config: SimulationConfig, *, kx: float, kz: float) -> dict:
     Reference:
         Current ``bo.simulation.run_simulation`` setup and ``bo.solvers.base``.
     """
-    sim = config.to_legacy()
+    sim = runtime_config(config)
     derived = config.to_plasma_state().derive()
     species_data = list(derived.legacy_species)
     lcone_data = derived.losscone_state.legacy
@@ -47,14 +47,14 @@ def solve_at(config: SimulationConfig, *, kx: float, kz: float) -> dict:
     }
     matrix, mass_matrix = _build_matrix(sim, species_data, lcone_data, kx, kz)
     nn = matrix.shape[0]
-    nw = nn if sim.sp == 0 else min(nn, 10)
+    nw = nn if sim.sparse_mode == 0 else min(nn, 10)
     omega = _solve_eigenvalues(
         matrix,
         mass_matrix,
-        sim.sp,
+        sim.sparse_mode,
         nw,
-        sim.wg0 * norm["wn"],
-        sim.iem,
+        sim.initial_guess * norm["wn"],
+        sim.model_id,
         nn,
     )
 
@@ -68,38 +68,38 @@ def solve_at(config: SimulationConfig, *, kx: float, kz: float) -> dict:
 
 
 def _build_matrix(
-    sim: SimulationParams,
+    sim: RuntimeConfig,
     species_data: list[dict],
     lcone_data: dict,
     kx: float,
     kz: float,
 ) -> tuple:
     """Build the solver matrix for one legacy simulation mode."""
-    if sim.iem in (1, 2):
+    if sim.model_id in (1, 2):
         return build_em3d_matrix(
             kx,
             kz,
             species_data,
             lcone_data,
-            J=sim.J,
-            N_default=sim.N,
-            iem=sim.iem,
-            imethod=sim.imethod,
+            J=sim.j_poles,
+            N_default=sim.harmonics,
+            iem=sim.model_id,
+            imethod=sim.method,
         )
-    if sim.iem == 0:
+    if sim.model_id == 0:
         return build_es3d_matrix(
             kx,
             kz,
             species_data,
             lcone_data,
-            J=sim.J,
-            N_default=sim.N,
+            J=sim.j_poles,
+            N_default=sim.harmonics,
         )
-    if sim.iem == 3:
+    if sim.model_id == 3:
         fluid_data = compute_fluid_params(
             species_data,
-            sim.gamma0_para,
-            sim.gamma0_perp,
+            sim.gamma_parallel,
+            sim.gamma_perp,
         )
         return build_fluid_matrix(kx, kz, species_data, fluid_data, sim.B0)
-    raise ValueError(f"Unknown iem={sim.iem}")
+    raise ValueError(f"Unknown model_id={sim.model_id}")

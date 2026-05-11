@@ -11,22 +11,22 @@ import numpy as np
 from scipy.linalg import eig as dense_eig
 from scipy.sparse.linalg import eigs as sparse_eigs
 
-from bo.config.params import SimulationParams
+from bo.core.runtime import RuntimeConfig
 
 
-def build_scan_grid(sim: SimulationParams) -> dict:
+def build_scan_grid(sim: RuntimeConfig) -> dict:
     """Build the parameter scan grid from simulation parameters.
 
     Returns:
         dict with keys: pa, pb, npa, npb, ppa, ppb (meshgrid arrays).
     """
-    pa1, pa2, dpa = sim.pa_range
-    pb1, pb2, dpb = sim.pb_range
+    pa1, pa2, dpa = sim.a_range
+    pb1, pb2, dpb = sim.b_range
 
     npa = round((pa2 - pa1) / dpa) + 1
     pa = pa1 + np.arange(npa) * dpa
 
-    if sim.ipa == sim.ipb:
+    if sim.parameter_a == sim.parameter_b:
         # 1D scan of pa
         npb = 1
         pb = np.array([pa[0]])
@@ -47,12 +47,12 @@ def build_scan_grid(sim: SimulationParams) -> dict:
     }
 
 
-def param_to_kxz(par: np.ndarray, sim: SimulationParams, kn: float) -> tuple:
+def param_to_kxz(par: np.ndarray, sim: RuntimeConfig, kn: float) -> tuple:
     """Convert scan parameters to kx, kz, k, theta.
 
     Args:
         par: length-6 array; par[0]=k/kn, par[1]=θ°, par[2]=kz/kn, par[3]=kx/kn.
-        sim: Simulation parameters containing ipa, ipb.
+        sim: Runtime parameters containing scan axis codes.
         kn: Normalized wavenumber.
 
     Returns:
@@ -61,7 +61,7 @@ def param_to_kxz(par: np.ndarray, sim: SimulationParams, kn: float) -> tuple:
     k_norm = abs(par[0]) * kn
     theta_deg = par[1]
 
-    if sim.ipa > 2 and sim.ipb > 2:
+    if sim.parameter_a > 2 and sim.parameter_b > 2:
         kz = par[2] * kn
         kx = par[3] * kn
     else:
@@ -76,7 +76,7 @@ def param_to_kxz(par: np.ndarray, sim: SimulationParams, kn: float) -> tuple:
 
 
 def sweep_parameters(
-    sim: SimulationParams,
+    sim: RuntimeConfig,
     kn: float,
     wn: float,
     build_matrix_fn,
@@ -119,16 +119,16 @@ def sweep_parameters(
     for jpa in range(npa):
         for jpb in range(npb):
             # Determine parameter values
-            if sim.iloga:
-                par[sim.ipa - 1] = 10.0 ** pa[jpa]  # 0-indexed array, 1-indexed ipa
+            if sim.log_a:
+                par[sim.parameter_a - 1] = 10.0 ** pa[jpa]
             else:
-                par[sim.ipa - 1] = pa[jpa]
+                par[sim.parameter_a - 1] = pa[jpa]
 
-            if sim.ipa != sim.ipb:
-                if sim.ilogb:
-                    par[sim.ipb - 1] = 10.0 ** pb[jpb]
+            if sim.parameter_a != sim.parameter_b:
+                if sim.log_b:
+                    par[sim.parameter_b - 1] = 10.0 ** pb[jpb]
                 else:
-                    par[sim.ipb - 1] = pb[jpb]
+                    par[sim.parameter_b - 1] = pb[jpb]
 
             # Convert to physical coordinates
             kx, kz, k, theta = param_to_kxz(par, sim, kn)
@@ -141,7 +141,7 @@ def sweep_parameters(
             M, MB = build_matrix_fn(kx, kz)
 
             # Solve eigenvalues
-            omega = _solve_eigenvalues(M, MB, sim.sp, nw, wg, sim.iem, NN)
+            omega = _solve_eigenvalues(M, MB, sim.sparse_mode, nw, wg, sim.model_id, NN)
 
             # Sort by growth rate (descending imaginary part)
             idx = np.argsort(-omega.imag)
@@ -149,7 +149,7 @@ def sweep_parameters(
             omega_all[jpa, jpb, :] = omega[:nw]
 
             # Update initial guess for next point
-            if sim.sp == 2:
+            if sim.sparse_mode == 2:
                 wg = omega[0]
             else:
                 wg = omega[0]

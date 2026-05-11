@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 from bo.core.public_models import SimulationConfig
+from bo.core.runtime import runtime_config
 
 from wavek.classify import classify_all
 from wavek.core import scan_grid
@@ -52,7 +53,7 @@ def find_k_for_observation(
     Reference:
         WaveK migration plan from direct BO internals to BO public functions.
     """
-    sim = observation.plasma.to_legacy()
+    sim = runtime_config(observation.plasma)
     derived = observation.plasma.to_plasma_state().derive()
     species_data = list(derived.legacy_species)
     lcone_data = derived.losscone_state.legacy
@@ -60,9 +61,9 @@ def find_k_for_observation(
         observation.omega,
         species_data,
         lcone_data,
-        J=sim.J,
-        N_default=sim.N,
-        iem=sim.iem,
+        J=sim.j_poles,
+        N_default=sim.harmonics,
+        iem=sim.model_id,
         **find_k_kwargs,
     )
 

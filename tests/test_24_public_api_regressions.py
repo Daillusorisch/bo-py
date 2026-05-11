@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.util
+
 import numpy as np
 from bo.config.constants import reset_to_si
 from conftest import derived_setup_from_config
@@ -52,19 +54,18 @@ def test_public_module_exposes_needed_functions():
     assert not hasattr(public, "SpeciesParams")
 
 
-def test_load_simulation_config_does_not_use_legacy_config_conversion(monkeypatch):
+def test_load_simulation_config_does_not_use_legacy_config_conversion():
     from bo.core.public_models import SimulationConfig
     from bo.public import load_simulation_config
-
-    def fail_from_legacy(_params):
-        raise AssertionError("load_simulation_config should build SimulationConfig directly")
-
-    monkeypatch.setattr(SimulationConfig, "from_legacy", fail_from_legacy)
 
     sim = load_simulation_config("examples/coldplasma/parameters.toml")
 
     assert isinstance(sim, SimulationConfig)
     assert len(sim.species) == 2
+
+
+def test_legacy_config_params_module_removed():
+    assert importlib.util.find_spec("bo.config.params") is None
 
 
 def test_wavek_parallel_coordinates_match_bo_parallel_root():

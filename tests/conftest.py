@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from bo.config.constants import reset_to_si
 from bo.config.normalize import compute_normalization
+from bo.core.runtime import runtime_config
 from bo.eigensolve import EigenSolveOptions, ScipyEigenSolver
 from bo.public import EM3DModel, ES3DModel, FluidModel, SolverConfig, load_simulation_config
 from bo.solvers.em3d_jax import build_em3d_matrix_jax
@@ -59,14 +60,10 @@ def solve_at_point(
     if kx < 1e-30:
         kx = 1e-30
 
-    iem = sim.solver.legacy_iem() if iem_override is None else iem_override
+    iem = runtime_config(sim).model_id if iem_override is None else iem_override
 
-    config = sim if hasattr(sim, "solver") else None
-    if config is None:
-        from bo.core.public_models import SimulationConfig
-
-        config = SimulationConfig.from_legacy(sim)
-    if iem != config.solver.legacy_iem() or backend != config.solver.backend:
+    config = sim
+    if iem != runtime_config(config).model_id or backend != config.solver.backend:
         config = _with_solver(config, iem=iem, backend=backend)
 
     if backend == "jax" and iem in (1, 2):
@@ -82,7 +79,7 @@ def solve_at_point(
         )
         from bo.solvers.base import _solve_eigenvalues
 
-        omega = _solve_eigenvalues(M, MB, config.to_legacy().sp, nw=min(M.shape[0], 100),
+        omega = _solve_eigenvalues(M, MB, runtime_config(config).sparse_mode, nw=min(M.shape[0], 100),
                                    wg=0.0, iem=iem, NN=M.shape[0])
     else:
         model = _model_for(config)

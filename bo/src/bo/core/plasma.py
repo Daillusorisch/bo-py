@@ -124,7 +124,7 @@ class PlasmaState:
     def derive(self) -> DerivedPlasma:
         """Compute typed derived species and normalization."""
         legacy_species = compute_species(
-            [sp.to_legacy() for sp in self.species],
+            self.species,
             self.B0,
             self.units.munit,
             units=self.units,

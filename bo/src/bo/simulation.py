@@ -11,6 +11,7 @@ import numpy as np
 
 from bo.config.io import load_simulation_config
 from bo.core.public_models import SimulationConfig
+from bo.core.runtime import runtime_config
 from bo.physics.fluid import compute_fluid_params
 from bo.post.plot import plot_all
 from bo.solvers.base import build_scan_grid, sweep_parameters
@@ -37,7 +38,7 @@ def run_simulation(config: str | SimulationConfig) -> dict:
     if not isinstance(config, SimulationConfig):
         config = load_simulation_config(config)
 
-    sim = config.to_legacy()
+    sim = runtime_config(config)
     derived = config.to_plasma_state().derive()
     species_data = list(derived.legacy_species)
     norm = {
@@ -52,7 +53,7 @@ def run_simulation(config: str | SimulationConfig) -> dict:
     print(f"wn = {wn:.4e} rad/s, kn = {kn:.4e} 1/m")
 
     # --- Mode selection ---
-    iem = sim.iem
+    iem = sim.model_id
     print(f"iem = {iem}", end="")
     if iem == 1:
         print(", electromagnetic KINETIC run")
@@ -66,13 +67,13 @@ def run_simulation(config: str | SimulationConfig) -> dict:
         raise ValueError(f"Unknown iem={iem}")
 
     if iem != 3:
-        print(f"N = {sim.N}, J = {sim.J}")
+        print(f"N = {sim.harmonics}, J = {sim.j_poles}")
 
     print(f"S = {S}, B0 = {sim.B0:.3g} T")
     for s in range(S):
         sp = species_data[s]
         print(
-            f"  sp{s+1}: q={sp['qs']:.0f}, m={sp['ms']:.4g}, n={sp['ns']:.3g}, "
+            f"  sp{s + 1}: q={sp['qs']:.0f}, m={sp['ms']:.4g}, n={sp['ns']:.3g}, "
             f"Tz={sp['Tzs']:.1f}eV, Tp={sp['Tps']:.1f}eV, "
             f"wp={sp['wps']:.3e}, wc={sp['wcs']:.3e}"
         )
@@ -92,9 +93,9 @@ def run_simulation(config: str | SimulationConfig) -> dict:
             if s in jds:
                 Ns[s] = lcone_data["nrsab"][s]
             else:
-                Ns[s] = 2 * sim.N + 1
-                Nss[s] = sim.N
-        SNJ = int(np.sum(Ns)) * sim.J
+                Ns[s] = 2 * sim.harmonics + 1
+                Nss[s] = sim.harmonics
+        SNJ = int(np.sum(Ns)) * sim.j_poles
         SNJ1 = SNJ + S
     else:
         SNJ = 0
@@ -110,23 +111,23 @@ def run_simulation(config: str | SimulationConfig) -> dict:
     else:
         NN = 1
 
-    nw = NN if sim.sp == 0 else 10  # default nw for sparse mode
-    wg = sim.wg0 * wn
+    nw = NN if sim.sparse_mode == 0 else 10  # default nw for sparse mode
+    wg = sim.initial_guess * wn
 
     # --- Define matrix builder ---
     def matrix_builder(kx, kz):
         if iem in (1, 2):
             return build_em3d_matrix(
                 kx, kz, species_data, lcone_data,
-                J=sim.J, N_default=sim.N, iem=iem, imethod=sim.imethod,
+                J=sim.j_poles, N_default=sim.harmonics, iem=iem, imethod=sim.method,
             )
         elif iem == 0:
             return build_es3d_matrix(
-                kx, kz, species_data, lcone_data, J=sim.J, N_default=sim.N,
+                kx, kz, species_data, lcone_data, J=sim.j_poles, N_default=sim.harmonics,
             )
         elif iem == 3:
             fluid_data = compute_fluid_params(
-                species_data, sim.gamma0_para, sim.gamma0_perp
+                species_data, sim.gamma_parallel, sim.gamma_perp
             )
             return build_fluid_matrix(kx, kz, species_data, fluid_data, sim.B0)
         else:
@@ -146,14 +147,14 @@ def run_simulation(config: str | SimulationConfig) -> dict:
     # --- Plot all solutions ---
     sim_info = {
         "S": S,
-        "N": sim.N,
-        "J": sim.J,
+        "N": sim.harmonics,
+        "J": sim.j_poles,
         "iem": iem,
         "betasz": species_data[0]["betasz"] if S > 0 else 0,
         "betasp": species_data[0]["betasp"] if S > 0 else 0,
         "runtime": time.time() - t_start,
     }
-    grid_info = {"npa": npa, "npb": npb, "iloga": sim.iloga, "ilogb": sim.ilogb,
+    grid_info = {"npa": npa, "npb": npb, "iloga": sim.log_a, "ilogb": sim.log_b,
                  "ppa": grid["ppa"], "ppb": grid["ppb"]}
 
     # Build figstr
@@ -161,7 +162,11 @@ def run_simulation(config: str | SimulationConfig) -> dict:
     iem_str = ""
     if sim.B0 != 0:
         iem_str = f"_iem={iem}"
-    figstr = f"S={S}_theta={theta_val:.4g}_{iem_str}_npa={npa}_npb={npb}_B0={sim.B0:.3g}_vdsz01={sim.species[0].vdz if S>0 else 0}"
+    drift0 = config.species[0].drift_parallel if S > 0 else 0
+    figstr = (
+        f"S={S}_theta={theta_val:.4g}_{iem_str}_npa={npa}_npb={npb}_"
+        f"B0={sim.B0:.3g}_vdsz01={drift0}"
+    )
 
     plot_all(wwn, grid["pa"], grid["pb"], sim.savepath, figstr, sim_info, grid_info)
 

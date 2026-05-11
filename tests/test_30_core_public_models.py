@@ -98,6 +98,8 @@ def test_run_simulation_uses_public_config_derived_state(monkeypatch):
 
 def test_public_config_conversion_preserves_species_fields():
     """Public config conversion should preserve the legacy solver fields."""
+    from bo.core.runtime import runtime_config
+
     config = SimulationConfig(
         B0=2.0e-8,
         species=(
@@ -118,23 +120,23 @@ def test_public_config_conversion_preserves_species_fields():
         solver=SolverConfig(model="es3d", harmonics=4, j_poles=12),
     )
 
-    legacy = config.to_legacy()
+    runtime = runtime_config(config)
 
-    assert legacy.iem == 0
-    assert legacy.N == 4
-    assert legacy.J == 12
-    assert legacy.B0 == 2.0e-8
-    assert legacy.species[0].q == 1.0
-    assert legacy.species[0].m == 16.0
-    assert legacy.species[0].n == 1.5e6
-    assert legacy.species[0].Tz == 11.0
-    assert legacy.species[0].Tp == 7.0
-    assert legacy.species[0].vdz == 0.02
-    assert legacy.species[0].vdx == 0.03
-    assert legacy.species[0].vdy == -0.04
-    assert legacy.species[0].vdr == 0.05
-    assert legacy.species[0].nu == 0.06
-    assert legacy.species[0].magnetized == 0
+    assert runtime.model_id == 0
+    assert runtime.harmonics == 4
+    assert runtime.j_poles == 12
+    assert runtime.B0 == 2.0e-8
+    assert config.species[0].charge_number == 1.0
+    assert config.species[0].mass_number == 16.0
+    assert config.species[0].density == 1.5e6
+    assert config.species[0].temperature_parallel == 11.0
+    assert config.species[0].temperature_perp == 7.0
+    assert config.species[0].drift_parallel == 0.02
+    assert config.species[0].drift_x == 0.03
+    assert config.species[0].drift_y == -0.04
+    assert config.species[0].ring_drift == 0.05
+    assert config.species[0].collision_frequency == 0.06
+    assert config.species[0].magnetized is False
 
 
 def test_public_config_converts_to_plasma_state():
@@ -162,7 +164,7 @@ def test_public_config_defaults_munit_from_unit_system():
     )
 
     assert config.munit == units.munit
-    assert config.to_legacy().munit == units.munit
+    assert config.to_plasma_state().units.munit == units.munit
 
 
 def test_solve_at_returns_eigenvalues_for_public_config():
