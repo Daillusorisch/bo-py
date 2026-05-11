@@ -18,14 +18,13 @@ Performance optimizations (no physics changes):
 """
 
 import numpy as np
-from numpy import sqrt
 import scipy.sparse.linalg
-
-from bo.config.constants import reset_to_si
 from bo.config import constants as consts
+from bo.config.constants import reset_to_si
 from bo.config.params import SpeciesParams
-from bo.physics.species import compute_species
 from bo.physics.losscone import compute_losscone_params
+from bo.physics.species import compute_species
+from numpy import sqrt
 
 QE = consts.QE
 ME = consts.ME
@@ -126,8 +125,10 @@ def build_table1_species(B0_T: float, enforce_neutrality: bool = False) -> tuple
     hp_w = [s["wcs"] for s in sd if s["qs"] > 0]
     wn_r = abs(hp_w[0]) if hp_w else abs(sd[0]["wcs"])
     hp_n = [s["ns"] for s in sd if s["qs"] > 0]
-    n_tot = sum(hp_n)
-    wpi = sqrt(n_tot * QE**2 / (EPS0 * MP))
+    # Normalize with the incident solar-wind proton component from Table 1.
+    # Summing all fitted H+ components shifts the paper's k/k_n axis.
+    n_norm = hp_n[0]
+    wpi = sqrt(n_norm * QE**2 / (EPS0 * MP))
     kn = wpi / C
     return sd, lc, wn_r, kn
 
@@ -137,7 +138,8 @@ def build_table1_species(B0_T: float, enforce_neutrality: bool = False) -> tuple
 # ══════════════════════════════════════════════════════════════════════
 
 def _find_growing_mode(kpar: float, kperp: float, sd, lc,
-                       J: int, N: int, imethod: int) -> tuple[float, float]:
+                       J: int, N: int, imethod: int,
+                       backend: str = "numpy") -> tuple[float, float]:
     """Return (ω_r, ω_i) of the fast-magnetosonic-like growing mode.
 
     Strategy for multi-timescale plasma (electron + ion modes):
@@ -149,10 +151,17 @@ def _find_growing_mode(kpar: float, kperp: float, sd, lc,
     The paper's 30-s wave is identified as fast magnetosonic with growth
     driven by the ion beam instability.
     """
-    from bo.solvers.em3d_jax import build_em3d_matrix_jax
+    if backend == "jax":
+        from bo.solvers.em3d_jax import build_em3d_matrix_jax as build_matrix
+    elif backend == "numpy":
+        from bo.solvers.em3d import build_em3d_matrix as build_matrix
+    else:
+        raise ValueError(f"Unknown backend: {backend}")
 
-    M_csr, _ = build_em3d_matrix_jax(kpar, kperp, sd, lc,
-                                      J=J, N_default=N, iem=1, imethod=imethod)
+    # BO uses (kx, kz) where x is perpendicular and z is parallel to B0.
+    M_csr, _ = build_matrix(
+        kperp, kpar, sd, lc, J=J, N_default=N, iem=1, imethod=imethod
+    )
 
     # sigma ≈ 0: shift-invert to find eigenvalues nearest to origin.
     # The proton gyrofrequency is ~0.623 rad/s, so sigma at ~0.01 rad/s
@@ -186,7 +195,7 @@ def _find_growing_mode(kpar: float, kperp: float, sd, lc,
 
 
 def compute_dispersion(sd, lc, k_values, theta_deg,
-                       J=8, N=3, imethod=1):
+                       J=8, N=3, imethod=1, backend: str = "numpy"):
     """Compute ω_r(k), ω_i(k) for growing mode at fixed wave normal angle.
 
     Optimization: pre-compute trigonometric factors, iterate only over |k|.
@@ -202,7 +211,7 @@ def compute_dispersion(sd, lc, k_values, theta_deg,
     for i, k in enumerate(k_values):
         kpar = float(k * cos_t)
         kperp = float(k * sin_t)
-        wr, wi = _find_growing_mode(kpar, kperp, sd, lc, J, N, imethod)
+        wr, wi = _find_growing_mode(kpar, kperp, sd, lc, J, N, imethod, backend=backend)
         omega_r[i] = wr
         omega_i[i] = wi
 
@@ -223,19 +232,17 @@ def main():
 
     # Paper |B| varies 5-8 nT. B0=8nT gives wr/wcp~0.156 at annotation point.
     B0 = 6.5e-9  # T
-    theta_deg = 25.0
-    enforce_neutrality = False
-
+    theta_deg = 30.0
     # N=3, imethod=1 matches PDRK standard and our working config
     N_default = 3
     imethod = 1
     sd, lc, wn_rads, kn_radpm = build_table1_species(B0)
 
-    print(f"\nConfiguration:")
+    print("\nConfiguration:")
     print(f"  B0 = {B0*1e9:.1f} nT")
     print(f"  Proton gyrofrequency f_cp = {wn_rads/(2*np.pi):.4f} Hz")
     print(f"    (ω_cp = {wn_rads:.4f} rad/s)")
-    print(f"  Proton inertial length 1/k_n = {1/kn_radpm:.1f} km")
+    print(f"  Proton inertial length 1/k_n = {1/kn_radpm/1e3:.1f} km")
     print(f"    (k_n = {kn_radpm:.6e} rad/m)")
     for i, s in enumerate(sd):
         typ = "H+" if s["qs"] > 0 else "e-"
@@ -244,12 +251,12 @@ def main():
               f"vd∥={s['vdsz']:.4f}c, vd⊥/c={s['vdsr']:.4f}")
 
     # Dispersion at θ = 25° — paper's observed wave normal angle is ~30°
-    k_norm = np.linspace(0.03, 0.50, 50)
+    k_norm = np.linspace(0.03, 0.50, 20)
     k_si = k_norm * kn_radpm
 
     print(f"\nComputing dispersion at θ = {theta_deg}° ...")
     print(f"  {len(k_si)} k points, N={N_default}, J=8, imethod={imethod}")
-    print(f"  Using scipy sparse eigs (sigma-shift near 0, k=20)")
+    print("  Using scipy sparse eigs (sigma-shift near 0, k=20)")
 
     omega_r, omega_i = compute_dispersion(sd, lc, k_si, theta_deg,
                                           J=8, N=N_default, imethod=imethod)
@@ -259,7 +266,7 @@ def main():
     wi_n = omega_i / wn_rads
 
     # Report results alongside paper expectations
-    print(f"\nResults (normalized by w_cp, k_n = w_pi/c0):")
+    print("\nResults (normalized by w_cp, k_n = w_pi/c0):")
     print(f"  ω_r/ω_cp: [{wr_n.min():.4f}, {wr_n.max():.4f}]")
     print(f"  ω_i/ω_cp: [{wi_n.min():.4e}, {wi_n.max():.4e}]")
 
@@ -277,8 +284,9 @@ def main():
     # Plot
     import matplotlib
     matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
     import os
+
+    import matplotlib.pyplot as plt
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
 

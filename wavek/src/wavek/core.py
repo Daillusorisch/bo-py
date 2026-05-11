@@ -1,6 +1,6 @@
 """Coarse grid scan over (k_par, k_perp) and seed point detection."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
@@ -9,6 +9,8 @@ import numpy as np
 jax.config.update("jax_enable_x64", True)
 
 from bo.solvers.em3d_jax import eigval_by_matching, make_dense_M_jax
+
+from wavek.coordinates import bo_kx_kz_from_par_perp
 from wavek.grid import compute_k_range, make_polar_grid
 
 
@@ -64,8 +66,9 @@ def scan_grid(
         for j in range(n_theta):
             kpar = float(k_par_perp[i, j, 0])
             kperp = float(k_par_perp[i, j, 1])
+            kx, kz = bo_kx_kz_from_par_perp(kpar, kperp)
 
-            M = make_dense_M_jax(kpar, kperp, species_data, lcone_data,
+            M = make_dense_M_jax(kx, kz, species_data, lcone_data,
                                  J=J, N_default=N_default, iem=iem)
             w = eigval_by_matching(M, omega_re, omega_im)
             scores[i, j] = float(jnp.abs(w - omega_obs) ** 2)

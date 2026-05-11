@@ -5,15 +5,14 @@ Usage:
     uv run bo examples/coldplasma/parameters.toml
 """
 
-import sys
 import argparse
+import os
+import sys
 from pathlib import Path
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="BO: Plasma waves and instabilities analysis tool"
-    )
+    parser = argparse.ArgumentParser(description="BO: Plasma waves and instabilities analysis tool")
     parser.add_argument(
         "config",
         nargs="?",
@@ -30,6 +29,13 @@ def main():
     from bo.simulation import run_simulation
 
     run_simulation(str(config_path))
+
+    print("Simulation completed successfully.")
+    # copy output/pdf/flux.png to output/flux.png
+    if os.path.exists("output/pdf/flux.png"):
+        os.makedirs("output", exist_ok=True)
+        os.replace("output/pdf/flux.png", "output/flux.png")
+        print("results saved to output/flux.png")
 
 
 if __name__ == "__main__":

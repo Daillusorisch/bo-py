@@ -15,14 +15,12 @@ This demo:
 6. Visualizes the solution landscape
 """
 
-import sys
 import numpy as np
-
-from bo.config.io import load_config
-from bo.config.constants import reset_to_si
-from bo.physics.species import compute_species
-from bo.physics.losscone import compute_losscone_params
 from bo.config import constants as consts
+from bo.config.constants import reset_to_si
+from bo.config.io import load_config
+from bo.physics.losscone import compute_losscone_params
+from bo.physics.species import compute_species
 
 
 def main():
@@ -57,7 +55,7 @@ def main():
     print("Step 2: Running forward solver to get reference (k, omega)")
     print("=" * 60)
 
-    from bo.solvers.em3d_jax import make_dense_M_jax, tracked_eigval, diffable_eigvals_dense
+    from bo.solvers.em3d_jax import diffable_eigvals_dense, make_dense_M_jax, tracked_eigval
 
     kx_ref = 1e-30
     kz_ref = 0.01 * kn  # SAS k (parallel)
@@ -73,7 +71,7 @@ def main():
 
     # Show the full spectrum
     w_all = diffable_eigvals_dense(M_ref)
-    print(f"  Top 5 eigenvalues at this k:")
+    print("  Top 5 eigenvalues at this k:")
     for w in w_all[:5]:
         f_hz = w.real / (2.0 * np.pi)
         gamma = w.imag
@@ -123,7 +121,7 @@ def main():
     print("Step 5: Classifying wave modes from polarization")
     print("=" * 60)
 
-    from wavek.classify import extract_polarization, classify
+    from wavek.classify import classify, extract_polarization
 
     for i, s in enumerate(seeds):
         pol = extract_polarization(s.k_par, s.k_perp, omega_obs, sd, lc,
@@ -153,7 +151,7 @@ def main():
         print(f"\n  Observed: f = {f_obs_hz:.1f} Hz (omega = {omega_obs.real:.1f} rad/s)")
         print(f"  Reference k = ({kx_ref:.3e}, {kz_ref:.3e}) rad/m (parallel Whistler)")
 
-        print(f"\n  --- Automated grid scan ---")
+        print("\n  --- Automated grid scan ---")
         print(f"  Found {len(seeds)} candidate(s):")
         best_auto = None
         best_dk = float("inf")
@@ -175,12 +173,12 @@ def main():
             print(f"\n  Best auto candidate: k_par={best_auto.k_par:.4e}, "
                   f"error={abs(best_auto.k_par-kz_ref)/kz_ref*100:.1f}%")
 
-        print(f"\n  --- Guided parallel check ---")
+        print("\n  --- Guided parallel check ---")
         print(f"  Manual seed at k_par={guided_kz:.4e} (theta=0):")
         print(f"    |dw| = {guided_result['residual']:.1f} rad/s "
               f"({guided_result['residual']/abs(omega_obs)*100:.1f}%)")
         print(f"    Mode = {branch_guided}")
-        print(f"  Forward verification: omega IS an eigenvalue at this k.")
+        print("  Forward verification: omega IS an eigenvalue at this k.")
 
     # ── Step 7: Visualize ─────────────────────────────────────────────
     print("\n" + "=" * 60)

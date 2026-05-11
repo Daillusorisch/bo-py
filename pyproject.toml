@@ -7,13 +7,27 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP"]
-ignore = ["E501"]
+ignore = ["E501", "N802", "N803", "N806", "N815"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = ["F403", "F405"]
+"bo/src/bo/solvers/em3d_jax.py" = ["E701", "E702", "E402"]
+"tests/test_12_jax_diffable.py" = ["E402"]
+"tests/test_14_fuzz.py" = ["E402"]
+"tests/test_15_gradients.py" = ["E402"]
+"wavek/src/wavek/core.py" = ["E402"]
+"wavek/src/wavek/refine.py" = ["E402"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "slow: tests that intentionally run heavier numerical scans",
+]
 
 [dependency-groups]
 dev = [
+    "pymupdf>=1.27.2.3",
+    "pypdf>=6.10.2",
     "pytest>=9.0.3",
     "pytest-cov>=7.1.0",
     "ruff>=0.15.12",

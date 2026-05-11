@@ -1,6 +1,6 @@
 """Gradient-descent refinement of seed points to exact roots."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import jax
@@ -10,6 +10,8 @@ import numpy as np
 jax.config.update("jax_enable_x64", True)
 
 from bo.solvers.em3d_jax import eigval_by_matching, make_dense_M_jax
+
+from wavek.coordinates import bo_kx_kz_from_par_perp
 from wavek.core import SeedPoint
 
 
@@ -64,7 +66,8 @@ def refine_root(
     def _loss_fn(k_arr: jnp.ndarray) -> jnp.ndarray:
         kpar = k_arr[0]
         kperp = k_arr[1]
-        M = make_dense_M_jax(kpar, kperp, sd_ref, lc_ref,
+        kx, kz = bo_kx_kz_from_par_perp(kpar, kperp)
+        M = make_dense_M_jax(kx, kz, sd_ref, lc_ref,
                              J=J_local, N_default=N_local, iem=iem_local)
         w = eigval_by_matching(M, omega_re, omega_im)
         return jnp.abs(w - omega_obs) ** 2
@@ -116,14 +119,13 @@ def refine_root(
         else:
             stale_count = 0
 
-    k_arr = jnp.array([k_par, k_perp], dtype=jnp.float64)
-    final_loss = float(_loss_fn(k_arr))
     k_mag_val = float(np.sqrt(k_par**2 + k_perp**2))
     theta_deg_val = float(np.degrees(np.arctan2(k_perp, k_par)))
     if theta_deg_val < 0:
         theta_deg_val += 180.0
 
-    M_final = make_dense_M_jax(k_par, k_perp, species_data, lcone_data,
+    kx_final, kz_final = bo_kx_kz_from_par_perp(k_par, k_perp)
+    M_final = make_dense_M_jax(kx_final, kz_final, species_data, lcone_data,
                                J=J_local, N_default=N_local, iem=iem_local)
     w_final = eigval_by_matching(M_final, omega_re, omega_im)
     eig_residual = float(jnp.abs(w_final - omega_obs) ** 2)

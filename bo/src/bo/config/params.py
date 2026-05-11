@@ -5,7 +5,7 @@ Corresponds to inputs from bo.in (species data) and bo_setup.m (simulation contr
 """
 
 from dataclasses import dataclass, field
-from typing import Optional
+
 import numpy as np
 
 
@@ -56,14 +56,14 @@ class SimulationParams:
     N: int = 3  # number of harmonics
     J: int = 8  # J-pole order: 2, 3, 4, 8, 12, 16, 24
     imethod: int = 1  # 0=add wps2 to all species diag; 1=only unmagnetized (faster convergence)
-    sp_N_override: Optional[np.ndarray] = None  # per-species N overrides [species_idx, N]
+    sp_N_override: np.ndarray | None = None  # per-species N overrides [species_idx, N]
     wg0: complex = 0.0j  # initial guess omega / omega_n (for sp=1,2)
-    wg0_list: Optional[list[complex]] = None  # multiple initial guesses (for sp=2)
+    wg0_list: list[complex] | None = None  # multiple initial guesses (for sp=2)
 
     # --- Fluid mode parameters (iem = 3) ---
     gamma0_para: float = 1.0  # default parallel polytrope exponent
     gamma0_perp: float = 1.0  # default perpendicular polytrope exponent
-    sp_gamma_override: Optional[np.ndarray] = None  # per-species gamma overrides
+    sp_gamma_override: np.ndarray | None = None  # per-species gamma overrides
 
     # --- Parameter scan ---
     ipa: int = 1  # parameter a: 1=k, 2=theta, 3=kz, 4=kx
@@ -83,6 +83,8 @@ class SimulationParams:
 
     # --- Normalization ---
     munit: float = 1.6726219e-27  # unit mass, default proton mass
+    norm_mode: str = "default"
+    ion_species_indices: list[int] | None = None
 
     # --- Species list ---
     species: list[SpeciesParams] = field(default_factory=list)

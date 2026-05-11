@@ -8,8 +8,8 @@ Reference: modules/funAn.m, funBn.m, funCn.m
 """
 
 import numpy as np
-from scipy.special import jv as besselj
 from scipy.integrate import quad
+from scipy.special import jv as besselj
 
 
 def funAn(n: int, a: float | np.ndarray, b: float, c: float) -> np.ndarray:

@@ -1,7 +1,6 @@
 """Tests for wavek.grid — k-range derivation and polar grid generation."""
 import numpy as np
 import pytest
-
 from wavek.grid import compute_k_range, make_polar_grid
 
 

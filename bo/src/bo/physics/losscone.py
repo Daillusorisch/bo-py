@@ -8,7 +8,7 @@ Reference: bo_initialize.m lines 26-37, 95-105
 """
 
 import numpy as np
-from numpy import sqrt, pi
+from numpy import pi, sqrt
 from scipy.special import erfc
 
 

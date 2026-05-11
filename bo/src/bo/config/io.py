@@ -8,7 +8,6 @@ preceded by a single header line.
 
 import tomllib
 from pathlib import Path
-from typing import Optional
 
 from bo.config.params import SimulationParams, SpeciesParams
 
@@ -128,6 +127,8 @@ def load_config(toml_path: str) -> SimulationParams:
                 )
             )
 
+    normalization_data = data.get("normalization", {})
+
     # Determine munit
     munit_val = sim_data.get("munit", 1.6726219e-27)
     if isinstance(munit_val, str):
@@ -159,6 +160,10 @@ def load_config(toml_path: str) -> SimulationParams:
         pb_range=(pb1, pb2, dpb),
         iout=sim_data.get("iout", 2),
         munit=munit_val,
+        norm_mode=normalization_data.get("mode", sim_data.get("norm_mode", "default")),
+        ion_species_indices=normalization_data.get(
+            "ion_species_indices", sim_data.get("ion_species_indices")
+        ),
         species=species_list,
     )
 

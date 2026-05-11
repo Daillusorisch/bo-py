@@ -5,10 +5,9 @@ Mirrors bo_plot_all.m and bo_plot_select.m output.
 """
 
 import os
-import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
 
+import matplotlib.pyplot as plt
+import numpy as np
 
 PLOT_COLORS = np.array([
     [0.0, 1.0, 0.0],   # green
@@ -51,7 +50,6 @@ def plot_all(
 
     if grid_info["npa"] == grid_info["npb"] or grid_info["npb"] == 1:
         # 1D plot
-        pa_flat = np.repeat(grid_info["ppa"].flatten()[:grid_info["npa"]], nw)
         # Actually: each pa point has nw solutions
         pa_repeated = np.repeat(pa, nw)
         wwn_flat = wwn[:, 0, :].flatten()

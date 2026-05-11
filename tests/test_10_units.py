@@ -1,8 +1,8 @@
 """Test 10: Unit tests for utility modules (J-pole, integrals, physics)."""
 import numpy as np
-from bo.utils.jpole import get_jpole_coeffs
-from bo.utils.integrals import funAn, funBn, funCn
 from bo.config.constants import C2, EPSILON0, KB, QE
+from bo.utils.integrals import funAn, funBn
+from bo.utils.jpole import get_jpole_coeffs
 
 
 def test_jpole_sum_bj():

@@ -23,6 +23,7 @@ def compute_polarization(
     SNJ3: int,
     ids0: np.ndarray,
     ids1: np.ndarray,
+    omega: complex | None = None,
 ) -> dict:
     """Compute all polarization quantities from the eigenvector.
 
@@ -87,7 +88,6 @@ def compute_polarization(
     dUB = 0.5 * dBs / constants.MU0 * 0.5
 
     # k·E and k×E fractions
-    k = np.sqrt(kx**2 + kz**2)
     kdotdEs = (kx * dEx + kz * dEz) * np.conj(kx * dEx + kz * dEz)
     kcrossdEs = (
         abs(-kz * dEy) ** 2 + abs(kz * dEx - kx * dEz) ** 2 + abs(kx * dEy) ** 2
@@ -122,10 +122,7 @@ def compute_polarization(
         # Kinetic EM: compute dJs from eigenvector
         for s in range(S):
             ind_start = int(ids0[s])
-            ind_range = np.arange(int(ids0[s]), int(ids1[s]) + 1, dtype=int)
-            # Note: MATLAB uses 1-indexing for ids0/ids1; we need to adjust for 0-indexed Python
-            ind_adjusted = ind_range - 1  # convert from 1-indexed to 0-indexed
-            # Actually the comments in em3d.py build ids0 with 1-indexing. Let's convert.
+            # MATLAB uses 1-indexing for ids0/ids1; convert to 0-indexed slices.
             ind_start_0 = ind_start - 1
             ind_end_0 = int(ids1[s])
             # Sum over v_snj for x, y, z components
@@ -134,6 +131,8 @@ def compute_polarization(
             idx_x_end = ind_end_0
             idx_y = idx_x + SNJ1
             idx_z = idx_x + 2 * SNJ1
+            idx_y_end = idx_x_end + SNJ1
+            idx_z_end = idx_x_end + 2 * SNJ1
 
             # For now, use simplified version - sum over the range
             dJsx[s] = -np.sum(dV[idx_x : idx_x_end + 1]) * (1j * constants.EPSILON0)
@@ -142,14 +141,14 @@ def compute_polarization(
 
         # dns, dvs from dJs
         for s in range(S):
-            wd = 1.0  # placeholder; actual omega from eigenvalue
+            wd = omega if omega is not None else 1.0
             qs_SI = species_data[s]["qs_SI"]
             ns0 = species_data[s]["ns"]
             vdsx_si = species_data[s]["vdsx_SI"]
             vdsy_si = species_data[s]["vdsy_SI"]
             vdsz_si = species_data[s]["vdsz_SI"]
 
-            tmps = (kx * dJsx[s] + kz * dJsz[s])  # / wd (placeholder)
+            tmps = (kx * dJsx[s] + kz * dJsz[s]) / wd
             dns[s] = tmps / qs_SI
 
             withdn = 1.0
@@ -178,10 +177,6 @@ def compute_polarization(
     dJx = np.sum(dJsx)
     dJy = np.sum(dJsy)
     dJz = np.sum(dJsz)
-
-    # Build Pola array
-    npolaf = 50
-    npolas = 30
 
     result = {
         "dEx": dEx,

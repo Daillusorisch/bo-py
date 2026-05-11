@@ -60,8 +60,6 @@ def _trace_1d(wwn, pa, indpa_start, w_ref, npa, npb):
     ws[indpa_start] = ww_start
 
     jjpa = [indpa_start]
-    jjww = [indww]
-
     # Trace right, then left
     while len(jjpa) < npa:
         if max(jjpa) < npa - 1:

@@ -6,20 +6,17 @@ Tests:
   3. Boundary cases: kx=0, B0=0, extreme T, multi-species
   4. J-pole convergence: J=4 vs J=8 vs J=12 eigenvalue consistency
 """
-import numpy as np
-import pytest
 import jax
-import jax.numpy as jnp
+import numpy as np
 
 jax.config.update("jax_enable_x64", True)
 
-from bo.config.params import SimulationParams, SpeciesParams
-from bo.physics.species import compute_species
-from bo.physics.losscone import compute_losscone_params
 from bo.config import constants as consts
-from bo.config.normalize import compute_normalization
 from bo.config.constants import reset_to_si
-
+from bo.config.normalize import compute_normalization
+from bo.config.params import SimulationParams, SpeciesParams
+from bo.physics.losscone import compute_losscone_params
+from bo.physics.species import compute_species
 
 # ── helpers ────────────────────────────────────────────────────────────────
 
@@ -66,7 +63,7 @@ def _build_and_eig(sim, kn_factor=1.0):
     kx = 0.1 * kz
 
     from bo.solvers.em3d import build_em3d_matrix
-    from bo.solvers.em3d_jax import make_dense_M_jax, diffable_eigvals_dense
+    from bo.solvers.em3d_jax import diffable_eigvals_dense, make_dense_M_jax
 
     # NumPy sparse — then sort by imag descending
     M_np, _ = build_em3d_matrix(kx, kz, sd, lc, J=sim.J, N_default=sim.N)

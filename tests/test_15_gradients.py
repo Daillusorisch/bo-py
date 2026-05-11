@@ -1,17 +1,16 @@
 """Gradient tests using eigenvalue tracking (stop_gradient for index selection)."""
-import numpy as np
-import pytest
 import jax
 import jax.numpy as jnp
+import numpy as np
+import pytest
 
 jax.config.update("jax_enable_x64", True)
 
-from bo.config.io import load_config
-from bo.config.constants import reset_to_si
-from bo.physics.species import compute_species
-from bo.physics.losscone import compute_losscone_params
 from bo.config import constants as consts
-from bo.config.normalize import compute_normalization
+from bo.config.constants import reset_to_si
+from bo.config.io import load_config
+from bo.physics.losscone import compute_losscone_params
+from bo.physics.species import compute_species
 
 
 @pytest.fixture
@@ -49,7 +48,8 @@ def test_gradient_wps_growing_mode(setup_es1d):
         sd_mod = [dict(s) for s in sd]
         sd_mod[0]["wps"] = wps_val
         sd_mod[1]["wps"] = float(sd[1]["wps"])
-        kx = 1e-30; kz = 0.01 * kn
+        kx = 1e-30
+        kz = 0.01 * kn
         M = make_dense_M_jax(kx, kz, sd_mod, lc, J=8, N_default=1)
         return tracked_eigval(M, "growing").imag
 
@@ -79,7 +79,8 @@ def test_gradient_vtz_real_mode(setup_es1d):
         sd_mod[0]["wps"] = wps0_orig
         sd_mod[1]["vtzs"] = float(sd[1]["vtzs"])
         sd_mod[1]["wps"] = float(sd[1]["wps"])
-        kx = 1e-30; kz = 0.01 * kn
+        kx = 1e-30
+        kz = 0.01 * kn
         M = make_dense_M_jax(kx, kz, sd_mod, lc, J=8, N_default=1)
         return tracked_eigval(M, "growing").imag
 

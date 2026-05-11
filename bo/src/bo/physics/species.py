@@ -10,8 +10,8 @@ Reference: bo_initialize.m lines 50-136
 import numpy as np
 from numpy import sqrt
 
-from bo.config.params import SpeciesParams
 from bo.config import constants
+from bo.config.params import SpeciesParams
 
 
 def compute_species(
@@ -91,12 +91,6 @@ def compute_species(
     if B0 != 0.0:
         betasz = 2.0 * constants.MU0 * constants.KB * ns * Tzs_SI / (B0**2)
         betasp = 2.0 * constants.MU0 * constants.KB * ns * Tps_SI / (B0**2)
-
-    # Alfven speed
-    total_rhom = np.sum(ms_SI * ns)
-    vA = 0.0
-    if total_rhom > 0.0:
-        vA = B0 / sqrt(constants.MU0 * total_rhom)
 
     rhoms = ms_SI * ns
     Psz = constants.KB * ns * Tzs_SI

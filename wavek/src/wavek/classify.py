@@ -5,13 +5,12 @@ field components, then applies a priority-ordered rule table.
 Adding new branch types requires only adding a row to BRANCH_RULES.
 """
 
-from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-
 from bo.solvers.em3d_jax import make_dense_M_jax
 
+from wavek.coordinates import bo_kx_kz_from_par_perp
 
 _OPS: dict[str, Any] = {
     ">": lambda a, b: a > b,
@@ -130,7 +129,8 @@ def extract_polarization(
     """
     from scipy.linalg import eig
 
-    M = make_dense_M_jax(k_par, k_perp, species_data, lcone_data,
+    kx, kz = bo_kx_kz_from_par_perp(k_par, k_perp)
+    M = make_dense_M_jax(kx, kz, species_data, lcone_data,
                          J=J, N_default=N_default, iem=iem)
     M_np = np.asarray(M)
 

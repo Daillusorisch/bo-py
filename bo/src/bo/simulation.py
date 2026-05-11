@@ -5,26 +5,21 @@ Assembles all modules: config → physics → solver → post-processing.
 Provides a single `run_simulation()` entry point that mirrors the MATLAB bo_main.m workflow.
 """
 
-import os
 import time
-import numpy as np
-from pathlib import Path
 
+import numpy as np
+
+from bo.config.constants import KB
 from bo.config.io import load_config
 from bo.config.normalize import compute_normalization
-from bo.config import constants as consts
-from bo.config.constants import KB, QE
-from bo.physics.species import compute_species
-from bo.physics.losscone import compute_losscone_params
 from bo.physics.fluid import compute_fluid_params
-from bo.solvers.base import sweep_parameters, build_scan_grid, param_to_kxz
+from bo.physics.losscone import compute_losscone_params
+from bo.physics.species import compute_species
+from bo.post.plot import plot_all
+from bo.solvers.base import build_scan_grid, sweep_parameters
 from bo.solvers.em3d import build_em3d_matrix
 from bo.solvers.es3d import build_es3d_matrix
 from bo.solvers.fluid import build_fluid_matrix
-from bo.post.plot import plot_all, plot_select
-from bo.post.output import save_results
-from bo.post.tracing import trace_dispersion_surface
-from bo.utils.jpole import get_jpole_coeffs
 
 
 def run_simulation(config_path: str) -> dict:
@@ -37,7 +32,7 @@ def run_simulation(config_path: str) -> dict:
         dict with all simulation results (omega, k, theta, polarization, etc.).
     """
     t_start = time.time()
-    print(f"BO Python — Plasma Dispersion Relation Solver")
+    print("BO Python — Plasma Dispersion Relation Solver")
     print(f"Config: {config_path}")
 
     # --- Load configuration ---
@@ -48,7 +43,11 @@ def run_simulation(config_path: str) -> dict:
     S = len(species_data)
 
     # --- Normalization ---
-    norm = compute_normalization(sim, species_data)
+    norm = compute_normalization(
+        species_data,
+        sim.norm_mode,
+        ion_species_indices=sim.ion_species_indices,
+    )
     wn = norm["wn"]
     kn = norm["kn"]
     print(f"wn = {wn:.4e} rad/s, kn = {kn:.4e} 1/m")
@@ -162,8 +161,6 @@ def run_simulation(config_path: str) -> dict:
 
     # Normalize results
     wwn = results["omega"] / wn
-    kkn = results["k"] / kn
-
     # --- Plot all solutions ---
     sim_info = {
         "S": S,

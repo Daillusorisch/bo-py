@@ -2,8 +2,9 @@
 
 import numpy as np
 import scipy.linalg
+from bo.solvers.em3d_jax import make_dense_M_jax
 
-from bo.solvers.em3d_jax import make_dense_M_jax, diffable_eigvals_dense
+from wavek.coordinates import bo_kx_kz_from_par_perp
 
 
 def verify_root(
@@ -30,7 +31,8 @@ def verify_root(
             residual: float — |omega - omega_found|
             all_eigenvalues: list of complex (top 10 by |Im|)
     """
-    M = make_dense_M_jax(k_par, k_perp, species_data, lcone_data,
+    kx, kz = bo_kx_kz_from_par_perp(k_par, k_perp)
+    M = make_dense_M_jax(kx, kz, species_data, lcone_data,
                          J=J, N_default=N_default, iem=iem)
     M_np = np.asarray(M)
     w = scipy.linalg.eigvals(M_np)
@@ -70,7 +72,8 @@ def verify_forward_backward(
     """
     from bo.solvers.em3d_jax import tracked_eigval
 
-    M = make_dense_M_jax(k_par, k_perp, species_data, lcone_data, **kwargs)
+    kx, kz = bo_kx_kz_from_par_perp(k_par, k_perp)
+    M = make_dense_M_jax(kx, kz, species_data, lcone_data, **kwargs)
     w_mode = tracked_eigval(M, mode)
     omega = complex(float(w_mode.real), float(w_mode.imag))
 
@@ -118,7 +121,6 @@ def verify_grid_coverage(
     best_kp = (0.0, 0.0)
     best_residual = float("inf")
 
-    k_exact_norm = np.sqrt(k_par_exact**2 + k_perp_exact**2)
     nearest_dist = float("inf")
 
     for i in range(n_k):
@@ -129,7 +131,8 @@ def verify_grid_coverage(
             if dist < nearest_dist:
                 nearest_dist = dist
 
-            M = make_dense_M_jax(kp, kt, species_data, lcone_data, **kwargs)
+            kx, kz = bo_kx_kz_from_par_perp(kp, kt)
+            M = make_dense_M_jax(kx, kz, species_data, lcone_data, **kwargs)
             M_np = np.asarray(M)
             w = scipy.linalg.eigvals(M_np)
             dists = np.abs(w - omega)

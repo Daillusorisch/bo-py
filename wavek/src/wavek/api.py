@@ -10,10 +10,10 @@ from typing import Any
 
 import numpy as np
 
+from wavek.classify import classify_all
 from wavek.core import scan_grid
 from wavek.grid import compute_k_range
 from wavek.refine import refine_all
-from wavek.classify import classify_all
 
 
 def find_k(
@@ -25,7 +25,7 @@ def find_k(
     n_theta: int = 25,
     k_range: dict | None = None,
     theta_range: tuple[float, float] = (1e-6, 179.999),
-    refine: bool = True,
+    refine: bool = False,
     do_classify: bool = True,
     J: int = 8,
     N_default: int = 1,

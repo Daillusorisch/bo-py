@@ -15,6 +15,7 @@ from numpy import sqrt
 
 from bo.config import constants
 
+
 def compute_normalization(
     species_computed: list[dict],
     norm_mode: str = "default",

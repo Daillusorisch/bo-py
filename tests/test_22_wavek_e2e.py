@@ -5,12 +5,11 @@ to test the gradient-descent refinement pipeline end-to-end.
 """
 import numpy as np
 import pytest
-
-from bo.config.io import load_config
-from bo.config.constants import reset_to_si
-from bo.physics.species import compute_species
-from bo.physics.losscone import compute_losscone_params
 from bo.config import constants as consts
+from bo.config.constants import reset_to_si
+from bo.config.io import load_config
+from bo.physics.losscone import compute_losscone_params
+from bo.physics.species import compute_species
 
 
 def _build_es1d_setup():
@@ -34,9 +33,9 @@ def _build_es1d_setup():
 @pytest.mark.skip(reason="eigval_by_matching with stop_gradient loses eigenvalue tracking when k shifts — requires soft-matching or determinant-based loss to be reliable")
 def test_refine_root_converges():
     """Gradient descent from 50% offset reduces the loss significantly."""
+    from bo.solvers.em3d_jax import make_dense_M_jax, tracked_eigval
     from wavek.core import SeedPoint
     from wavek.refine import refine_root
-    from bo.solvers.em3d_jax import make_dense_M_jax, tracked_eigval
 
     sd, lc, kn = _build_es1d_setup()
     kx_orig = 1e-30
@@ -76,8 +75,8 @@ def test_refine_root_converges():
 
 def test_classify_whistler():
     """Test that a known whistler mode gets classified correctly."""
-    from wavek.classify import extract_polarization, classify
     from bo.solvers.em3d_jax import make_dense_M_jax, tracked_eigval
+    from wavek.classify import classify, extract_polarization
 
     sd, lc, kn = _build_es1d_setup()
     kx = 1e-8

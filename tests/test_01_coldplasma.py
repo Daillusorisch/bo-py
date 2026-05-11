@@ -15,13 +15,14 @@ def test_coldplasma_rwave_cutoff():
     """Verify R-wave cutoff frequency at k/kn=0.01 (first MATLAB point)."""
     sim, sd, lc, wn, kn = build_species_lc(
         "examples/coldplasma/parameters.toml")
-    ml_k, ml_wr, ml_wi = load_kwout("coldplasma_kwout.txt")
-
-    omega = solve_at_point(sim, sd, lc, ml_k[0], kn)
-    best, diff = find_best_match(omega, ml_wr[0])
-
-    assert best is not None, "No eigenvalue found for R-wave cutoff"
-    assert diff < 0.06, (
-        f"R-wave cutoff mismatch: py={best.real:.6f}, ml={ml_wr[0]:.6f}, "
-        f"diff={diff:.2e} (expected < 0.06)"
+    assert_kwout_backend_alignment(
+        sim,
+        sd,
+        lc,
+        kn,
+        wn,
+        "coldplasma_kwout.txt",
+        max_points=1,
+        matlab_tol=0.06,
+        message="R-wave cutoff mismatch",
     )

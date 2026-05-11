@@ -14,13 +14,14 @@ Usage:
     M, MB = build_em3d_matrix_jax(kx, kz, sd, lc, J=8, N_default=3)
 """
 
-import numpy as onp
-import jax.numpy as jnp
 import jax
+import jax.numpy as jnp
+import numpy as onp
 
-from bo.config.constants import C2 as _C2
-from bo.utils.jpole import get_jpole_coeffs
+from bo.config import constants
 from bo.solvers.jax_bessel import bessel_i_jax
+from bo.utils.integrals import funAn, funBn, funCn
+from bo.utils.jpole import get_jpole_coeffs
 
 jax.config.update("jax_enable_x64", True)
 
@@ -41,6 +42,24 @@ def _an_bn_cn_jax(n, as2, As_val, as_val):
     Bn = 4.0 / As_val * gamnp * as_val / 4.0
     Cn = 4.0 / As_val * (gamn * n**2 / x / 4.0 - gamnp * x / 2.0)
     return An, Bn, Cn
+
+
+def _an_bn_cn_integral_constants(n, as_val, b_val, As_val):
+    """Compute MATLAB ring-beam integral coefficients as JAX constants.
+
+    The quadrature path matches the NumPy/MATLAB implementation for vdsr != 0.
+    These coefficients are constants with respect to JAX autodiff.
+    """
+    as_np = onp.atleast_1d(float(as_val))
+    b_float = float(b_val)
+    scale = 4.0 / float(As_val)
+    An = scale * funAn(n, as_np, b_float, b_float)[0]
+    Bn = scale * funBn(n, as_np, b_float, b_float)[0]
+    Cn = scale * funCn(n, as_np, b_float, b_float)[0]
+    An0 = scale * funAn(n, as_np, b_float, 0.0)[0]
+    Bn0 = scale * funBn(n, as_np, b_float, 0.0)[0]
+    Cn0 = scale * funCn(n, as_np, b_float, 0.0)[0]
+    return tuple(jnp.asarray(v, dtype=jnp.float64) for v in (An, Bn, Cn, An0, Bn0, Cn0))
 
 
 # ---- Unmagnetized pole terms (JAX) ----
@@ -128,7 +147,8 @@ def build_em3d_matrix_jax(
     kx, kz, species_data, lcone_data, J=8, N_default=3, iem=1, imethod=1,
 ):
     """Build EM3D matrix with JAX arithmetic. Same API as NumPy version."""
-    from scipy.sparse import lil_matrix, csr_matrix, eye as speye
+    from scipy.sparse import csr_matrix, lil_matrix
+    from scipy.sparse import eye as speye
 
     S = len(species_data)
     bj_np, cj_np = get_jpole_coeffs(J)
@@ -154,6 +174,7 @@ def build_em3d_matrix_jax(
 
     vtpsab = lcone_data["vtpsab"]; rhocsab = lcone_data["rhocsab"]
     rsab = lcone_data["rsab"]; Asab = lcone_data["Asab"]
+    bsab = lcone_data["bsab"]
     nrsab_arr = lcone_data["nrsab"]
 
     kvtsab2 = onp.zeros((2, S)); kvtsab_a = onp.zeros((2, S))
@@ -178,7 +199,8 @@ def build_em3d_matrix_jax(
         sp = species_data[s]
         wps2 = sp["wps"]**2; vtz = sp["vtzs"]; wcs_s = sp["wcs"]
         vdx = sp["vdsx_SI"]; vdy = sp["vdsy_SI"]; vdz = sp["vdsz_SI"]
-        vdr = sp["vdsr_SI"]; nus_v = sp["nus"]
+        vdsr = sp["vdsr_SI"]
+        nus_v = sp["nus"]
 
         if s in jds_set: n_iter = range(1, Ns_arr[s]+1)
         else: n_iter = range(-int(Nss_arr[s]), int(Nss_arr[s])+1)
@@ -189,14 +211,20 @@ def build_em3d_matrix_jax(
             for n in n_iter:
                 for iab in range(nrsab_arr[s]):
                     as_v = kx * rhocsab[iab,s] * onp.sqrt(2.0)
-                    as2 = 0.5 * as_v**2
-                    an, bn, cn = _an_bn_cn_jax(n, as2, Asab[iab,s], as_v)
-                    an_dict[(iab,n)] = (an, bn, cn)
+                    if vdsr == 0.0:
+                        as2 = 0.5 * as_v**2
+                        an, bn, cn = _an_bn_cn_jax(n, as2, Asab[iab,s], as_v)
+                        an0, bn0, cn0 = an, bn, cn
+                    else:
+                        an, bn, cn, an0, bn0, cn0 = _an_bn_cn_integral_constants(
+                            n, as_v, bsab[iab, s], Asab[iab, s]
+                        )
+                    an_dict[(iab,n)] = (an, bn, cn, an0, bn0, cn0)
                     if imethod == 1:
                         nw = n * wcs_s; nk = nw / kx
                         p11b = (nk+vdx) * nk * an / vtpsab[iab,s]**2
                         p22b = cn + 1j * vdy * bn / vtpsab[iab,s]
-                        p33b = an / 2.0
+                        p33b = an0 / 2.0
                         b11s[s] -= rsab[iab,s] * wps2 * onp.array(p11b)
                         b22s[s] -= rsab[iab,s] * wps2 * onp.array(p22b)
                         b33s[s] -= rsab[iab,s] * wps2 * onp.array(p33b)
@@ -218,11 +246,11 @@ def build_em3d_matrix_jax(
                     p = None
                     for iab in range(nrsab_arr[s]):
                         tmp = rsab[iab,s]*wps2*bj[j]/cn_val
-                        an, bn, cn = an_dict[(iab,n)]
+                        an, bn, cn, an0, bn0, cn0 = an_dict[(iab,n)]
                         pp = _mag_poles_jax(tmp, n, wcs_s, kx, kz,
                                             vtpsab[iab,s], vtz, vdx, vdy, vdz,
                                             nus_v, czjj[j],
-                                            an, bn, cn, an, bn, cn, vtpsab[iab,s])
+                                            an, bn, cn, an0, bn0, cn0, vtpsab[iab,s])
                         if p is None:
                             p = pp
                         else:
@@ -273,7 +301,7 @@ def build_em3d_matrix_jax(
         M[rz,Ex]=b31s[s]; M[rz,Ey]=b32s[s]; M[rz,Ez]=b33s[s]
 
     Bx, By, Bz = SNJ3+3, SNJ3+4, SNJ3+5
-    M[Ex,By]=_C2*kz; M[Ey,Bx]=-_C2*kz; M[Ey,Bz]=_C2*kx; M[Ez,By]=-_C2*kx
+    M[Ex,By]=constants.C2*kz; M[Ey,Bx]=-constants.C2*kz; M[Ey,Bz]=constants.C2*kx; M[Ez,By]=-constants.C2*kx
     M[Bx,Ey]=-kz; M[By,Ex]=kz; M[By,Ez]=-kx; M[Bz,Ey]=kx
 
     MB = None
@@ -372,6 +400,7 @@ def make_dense_M_jax(kx, kz, species_data, lcone_data, J=8, N_default=3, iem=1, 
     rhocsab = lcone_data["rhocsab"]
     rsab = lcone_data["rsab"]
     Asab = lcone_data["Asab"]
+    bsab = lcone_data["bsab"]
     nrsab_arr = lcone_data["nrsab"]
 
     # Pre-allocate JAX arrays for matrix elements (use list for in-place updates)
@@ -395,6 +424,7 @@ def make_dense_M_jax(kx, kz, species_data, lcone_data, J=8, N_default=3, iem=1, 
         vdx = sp["vdsx_SI"]
         vdy = sp["vdsy_SI"]
         vdz = sp["vdsz_SI"]
+        vdsr = sp["vdsr_SI"]
         nus_v = sp["nus"]
 
         if s in jds_set:
@@ -408,15 +438,21 @@ def make_dense_M_jax(kx, kz, species_data, lcone_data, J=8, N_default=3, iem=1, 
             for n in n_iter:
                 for iab in range(nrsab_arr[s]):
                     as_v = kx * rhocsab[iab, s] * jnp.sqrt(2.0)
-                    as2_val = 0.5 * as_v**2
-                    an, bn, cn = _an_bn_cn_jax(n, as2_val, Asab[iab, s], as_v)
-                    an_dict[(iab, n)] = (an, bn, cn)
+                    if vdsr == 0.0:
+                        as2_val = 0.5 * as_v**2
+                        an, bn, cn = _an_bn_cn_jax(n, as2_val, Asab[iab, s], as_v)
+                        an0, bn0, cn0 = an, bn, cn
+                    else:
+                        an, bn, cn, an0, bn0, cn0 = _an_bn_cn_integral_constants(
+                            n, as_v, bsab[iab, s], Asab[iab, s]
+                        )
+                    an_dict[(iab, n)] = (an, bn, cn, an0, bn0, cn0)
                     if imethod == 1:
                         nw = n * wcs_s
                         nk = nw / kx
                         p11b = (nk + vdx) * nk * an / vtpsab[iab, s]**2
                         p22b = cn + 1j * vdy * bn / vtpsab[iab, s]
-                        p33b = an / 2.0
+                        p33b = an0 / 2.0
                         b_s_j[0] = b_s_j[0].at[s].add(-rsab[iab, s] * wps2 * p11b)
                         b_s_j[4] = b_s_j[4].at[s].add(-rsab[iab, s] * wps2 * p22b)
                         b_s_j[8] = b_s_j[8].at[s].add(-rsab[iab, s] * wps2 * p33b)
@@ -440,11 +476,11 @@ def make_dense_M_jax(kx, kz, species_data, lcone_data, J=8, N_default=3, iem=1, 
                     p = None
                     for iab in range(nrsab_arr[s]):
                         tmp = rsab[iab, s] * wps2 * bj_j[j] / cn_val
-                        an, bn, cn = an_dict[(iab, n)]
+                        an, bn, cn, an0, bn0, cn0 = an_dict[(iab, n)]
                         pp = _mag_poles_jax(tmp, n, wcs_s, kx, kz,
                                             vtpsab[iab, s], vtz, vdx, vdy, vdz,
                                             nus_v, czjj[j],
-                                            an, bn, cn, an, bn, cn, vtpsab[iab, s])
+                                            an, bn, cn, an0, bn0, cn0, vtpsab[iab, s])
                         if p is None:
                             p = pp
                         else:
@@ -502,10 +538,10 @@ def make_dense_M_jax(kx, kz, species_data, lcone_data, J=8, N_default=3, iem=1, 
 
     # E(B)/B(E) coupling
     Bx, By, Bz = SNJ3 + 3, SNJ3 + 4, SNJ3 + 5
-    M = M.at[Ex, By].set(_C2 * kz)
-    M = M.at[Ey, Bx].set(-_C2 * kz)
-    M = M.at[Ey, Bz].set(_C2 * kx)
-    M = M.at[Ez, By].set(-_C2 * kx)
+    M = M.at[Ex, By].set(constants.C2 * kz)
+    M = M.at[Ey, Bx].set(-constants.C2 * kz)
+    M = M.at[Ey, Bz].set(constants.C2 * kx)
+    M = M.at[Ez, By].set(-constants.C2 * kx)
     M = M.at[Bx, Ey].set(-kz)
     M = M.at[By, Ex].set(kz)
     M = M.at[By, Ez].set(-kx)
@@ -552,4 +588,3 @@ def eigval_by_matching(M_dense, target_wr, target_wi=0.0):
     dist = jnp.abs(w.real - target_wr) + jnp.abs(w.imag - target_wi)
     idx = jnp.argmin(jax.lax.stop_gradient(dist))
     return w[idx]
-

@@ -1,6 +1,4 @@
 """Exhaustive JAX vs scipy Bessel I_n accuracy test."""
-import numpy as np
-import pytest
 import jax
 import jax.numpy as jnp
 from scipy.special import iv

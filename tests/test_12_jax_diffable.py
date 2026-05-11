@@ -4,18 +4,18 @@ The custom_jvp returns the directional derivative dλ = ∇λ · dM.
 For finite difference comparison: dλ_jvp should equal λ(M+dM) - λ(M),
 not [λ(M+dM) - λ(M)] / ε.
 """
-import numpy as np
-import pytest
 import jax
 import jax.numpy as jnp
+import numpy as np
+import pytest
 
 jax.config.update("jax_enable_x64", True)
 
-from bo.config.io import load_config
-from bo.config.constants import reset_to_si
-from bo.physics.species import compute_species
-from bo.physics.losscone import compute_losscone_params
 from bo.config import constants as consts
+from bo.config.constants import reset_to_si
+from bo.config.io import load_config
+from bo.physics.losscone import compute_losscone_params
+from bo.physics.species import compute_species
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def test_jvp_matches_fd_identity(setup):
     machine precision.
     """
     sd, lc, kn = setup
-    from bo.solvers.em3d_jax import make_dense_M_jax, diffable_eigvals_dense
+    from bo.solvers.em3d_jax import diffable_eigvals_dense, make_dense_M_jax
 
     M = make_dense_M_jax(1e-30, 0.01 * kn, sd, lc, J=8, N_default=1)
     w = diffable_eigvals_dense(M)

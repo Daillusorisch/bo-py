@@ -9,8 +9,8 @@ The power series is JAX-differentiable and converges rapidly for x < 30
 (typical in plasma physics as2 < 1).
 """
 
-import jax.numpy as jnp
 import jax
+import jax.numpy as jnp
 
 
 def bessel_i_jax(n: int, x: jax.Array) -> jax.Array:

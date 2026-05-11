@@ -9,11 +9,12 @@ Reference: bo_em3d_matrix.m (426 lines of MATLAB)
 """
 
 import numpy as np
-from scipy.sparse import lil_matrix, csr_matrix, eye as speye
+from scipy.sparse import csr_matrix, lil_matrix
+from scipy.sparse import eye as speye
 
-from bo.utils.jpole import get_jpole_coeffs
-from bo.utils.integrals import funAn, funBn, funCn
 from bo.config import constants
+from bo.utils.integrals import funAn, funBn, funCn
+from bo.utils.jpole import get_jpole_coeffs
 
 
 def build_em3d_matrix(
@@ -141,15 +142,12 @@ def build_em3d_matrix(
         sp = species_data[s]
         wps2 = sp["wps"] ** 2
         vtzs = sp["vtzs"]
-        vtps = sp["vtps"]
         wcs_s = sp["wcs"]
         vdsx_si = sp["vdsx_SI"]
         vdsy_si = sp["vdsy_SI"]
         vdsz_si = sp["vdsz_SI"]
         vdsr_si = sp["vdsr_SI"]
         nus = sp["nus"]
-        Tzs_SI = sp["Tzs_SI"]
-        Tps_SI = sp["Tps_SI"]
         lmdT = sp["lmdT"]
 
         if s in jds_set:
@@ -179,7 +177,7 @@ def build_em3d_matrix(
                         _compute_AnBnCn_bessel(n, as_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, ni)
                     else:
                         _compute_AnBnCn_integral(n, as_val, b_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, ni)
-                    
+
                     # imethod=1: extra diagonal correction terms (j==1 in MATLAB)
                     if imethod == 1:
                         nwcs = n * wcs_s
@@ -664,7 +662,7 @@ def _fill_magnetized_poles(
 
 def _compute_AnBnCn_bessel(n, as_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, n_idx):
     """Compute An, Bn, Cn using Bessel function expansion (vdsr=0 case).
-    
+
     Gamn  = exp(-|as2|) * I_n(as2)           (scaled Bessel I)
     Gamnp = exp(-|as2|) * (I_{n+1}+I_{n-1}-2I_n) / 2  (related to I_n derivative)
     """

@@ -1,7 +1,6 @@
 """Automatic k-range derivation and log-polar grid generation."""
 
 import numpy as np
-
 from bo.config import constants
 
 

@@ -8,8 +8,7 @@ Plus 6 field equations: Ex, Ey, Ez, Bx, By, Bz.
 Reference: bo_fluid_matrix.m
 """
 
-import numpy as np
-from scipy.sparse import lil_matrix, csr_matrix
+from scipy.sparse import csr_matrix, lil_matrix
 
 from bo.config import constants
 
@@ -44,7 +43,6 @@ def build_fluid_matrix(
     NN = SJ + 6
 
     M = lil_matrix((NN, NN), dtype=complex)
-    k = np.sqrt(kx**2 + kz**2)
 
     csz = fluid_data["csz"]
     csp = fluid_data["csp"]

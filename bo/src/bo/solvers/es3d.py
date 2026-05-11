@@ -9,7 +9,7 @@ Reference: bo_es3d_matrix.m
 """
 
 import numpy as np
-from scipy.sparse import lil_matrix, csr_matrix
+from scipy.sparse import csr_matrix, lil_matrix
 
 from bo.utils.jpole import get_jpole_coeffs
 
@@ -77,11 +77,6 @@ def build_es3d_matrix(
     else:
         czjj = cj.copy()
 
-    # Pre-compute common factors
-    qe = 1.60217662e-19
-    kB = 1.38064852e-23
-    EPSILON0 = 8.854187817e-12
-
     for s in range(S):
         sp = species_data[s]
         wps2 = sp["wps"] ** 2
@@ -90,9 +85,6 @@ def build_es3d_matrix(
         vdsx_si = sp["vdsx_SI"]
         vdsz_si = sp["vdsz_SI"]
         nus = sp["nus"]
-
-        Tzs_SI = sp["Tzs_SI"]
-        Tps_SI = sp["Tps_SI"]
 
         vtpsab = lcone_data["vtpsab"]
         kvtsab2 = lcone_data.get("kvtsab2", None)
@@ -134,7 +126,6 @@ def build_es3d_matrix(
         else:
             # --- Magnetized species ---
             asab_val = kx * lcone_data["rhocsab"][:, s] * np.sqrt(2.0)
-            rhocsab_s = lcone_data["rhocsab"][:, s]
             n_iter = range(-Nss[s], Nss[s] + 1)
 
             for n in n_iter:
@@ -146,8 +137,6 @@ def build_es3d_matrix(
                         - 1j * nus
                         + n * wcs_s
                     )
-                    c_val = csnj[snj]
-
                     # Accumulate over loss cone sub-distributions
                     for iab in range(lcone_data["nrsab"][s]):
                         Anab0 = _compute_An(
@@ -187,8 +176,8 @@ def build_es3d_matrix(
 
 def _compute_An(n, asab_val, bs_val, As_val, ring_beam=False):
     """Compute A_n coefficient for magnetized species."""
-    from scipy.special import iv as besseli
     import numpy as np
+    from scipy.special import iv as besseli
 
     if not ring_beam:
         as2 = 0.5 * asab_val**2
