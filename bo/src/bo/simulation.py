@@ -12,6 +12,8 @@ import numpy as np
 from bo.config.constants import KB
 from bo.config.io import load_config
 from bo.config.normalize import compute_normalization
+from bo.config.params import SimulationParams
+from bo.core.public_models import SimulationConfig
 from bo.physics.fluid import compute_fluid_params
 from bo.physics.losscone import compute_losscone_params
 from bo.physics.species import compute_species
@@ -22,21 +24,27 @@ from bo.solvers.es3d import build_es3d_matrix
 from bo.solvers.fluid import build_fluid_matrix
 
 
-def run_simulation(config_path: str) -> dict:
+def run_simulation(config: str | SimulationParams | SimulationConfig) -> dict:
     """Run a complete BO simulation from a TOML configuration file.
 
     Args:
-        config_path: Path to TOML configuration file.
+        config: Path to a TOML configuration file, a legacy ``SimulationParams``
+            object, or a public ``SimulationConfig`` object.
 
     Returns:
         dict with all simulation results (omega, k, theta, polarization, etc.).
     """
     t_start = time.time()
     print("BO Python — Plasma Dispersion Relation Solver")
-    print(f"Config: {config_path}")
+    print(f"Config: {config}")
 
     # --- Load configuration ---
-    sim = load_config(config_path)
+    if isinstance(config, SimulationConfig):
+        sim = config.to_legacy()
+    elif isinstance(config, SimulationParams):
+        sim = config
+    else:
+        sim = load_config(config)
 
     # --- Compute species physics ---
     species_data = compute_species(sim.species, sim.B0, sim.munit)

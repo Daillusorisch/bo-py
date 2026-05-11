@@ -1,0 +1,150 @@
+"""Tests for Pythonic public core models."""
+
+from __future__ import annotations
+
+import numpy as np
+from bo.public import (
+    ScanConfig,
+    SimulationConfig,
+    SolverConfig,
+    Species,
+    load_config,
+    run_simulation,
+    solve_at,
+)
+
+
+def test_manual_simulation_config_runs_like_loaded_config():
+    """A manually constructed public config should run through the public entry."""
+    loaded = load_config("examples/coldplasma/parameters.toml")
+    manual = SimulationConfig(
+        B0=1.0e-7,
+        species=(
+            Species(
+                charge_number=1.0,
+                mass_number=1.0,
+                density=8.7e6,
+                temperature_parallel=0.002857,
+                temperature_perp=0.002857,
+            ),
+            Species(
+                charge_number=-1.0,
+                mass_number=0.0005447,
+                density=8.7e6,
+                temperature_parallel=0.002857,
+                temperature_perp=0.002857,
+            ),
+        ),
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
+        scan=ScanConfig(
+            parameter_a=1,
+            parameter_b=1,
+            a_range=(0.01, 0.02, 0.01),
+            b_range=(0.0, 0.0, 1.0),
+        ),
+        output_level=0,
+        savepath="output/coldplasma/",
+    )
+
+    manual_results = run_simulation(manual)
+    loaded_results = run_simulation(loaded)
+
+    np.testing.assert_allclose(manual_results["omega"], loaded_results["omega"])
+
+
+def test_public_config_conversion_preserves_species_fields():
+    """Public config conversion should preserve the legacy solver fields."""
+    config = SimulationConfig(
+        B0=2.0e-8,
+        species=(
+            Species(
+                charge_number=1.0,
+                mass_number=16.0,
+                density=1.5e6,
+                temperature_parallel=11.0,
+                temperature_perp=7.0,
+                drift_parallel=0.02,
+                drift_x=0.03,
+                drift_y=-0.04,
+                ring_drift=0.05,
+                collision_frequency=0.06,
+                magnetized=False,
+            ),
+        ),
+        solver=SolverConfig(model="es3d", harmonics=4, j_poles=12),
+    )
+
+    legacy = config.to_legacy()
+
+    assert legacy.iem == 0
+    assert legacy.N == 4
+    assert legacy.J == 12
+    assert legacy.B0 == 2.0e-8
+    assert legacy.species[0].q == 1.0
+    assert legacy.species[0].m == 16.0
+    assert legacy.species[0].n == 1.5e6
+    assert legacy.species[0].Tz == 11.0
+    assert legacy.species[0].Tp == 7.0
+    assert legacy.species[0].vdz == 0.02
+    assert legacy.species[0].vdx == 0.03
+    assert legacy.species[0].vdy == -0.04
+    assert legacy.species[0].vdr == 0.05
+    assert legacy.species[0].nu == 0.06
+    assert legacy.species[0].magnetized == 0
+
+
+def test_public_config_converts_to_plasma_state():
+    config = SimulationConfig(
+        B0=1.0e-7,
+        species=(Species(1.0, 1.0, 8.7e6, 0.002857, 0.002857),),
+    )
+
+    plasma = config.to_plasma_state()
+
+    assert plasma.B0 == config.B0
+    assert plasma.species == config.species
+    assert plasma.normalization_mode == config.normalization_mode
+
+
+def test_solve_at_returns_eigenvalues_for_public_config():
+    """Public single-point solve should expose the core solver without a scan."""
+    config = SimulationConfig(
+        B0=1.0e-7,
+        species=(
+            Species(1.0, 1.0, 8.7e6, 0.002857, 0.002857),
+            Species(-1.0, 0.0005447, 8.7e6, 0.002857, 0.002857),
+        ),
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
+        output_level=0,
+    )
+
+    result = solve_at(config, kx=1e-30, kz=1e-4)
+
+    assert result["omega"].size > 0
+    assert result["matrix_shape"][0] == result["matrix_shape"][1]
+    assert np.isfinite(result["omega"]).all()
+
+
+def test_wavek_observation_accepts_public_bo_config():
+    """WaveK should be callable from public BO config objects."""
+    from wavek.api import WaveObservation, find_k_for_observation
+
+    config = SimulationConfig(
+        B0=1.0e-7,
+        species=(
+            Species(1.0, 1.0, 8.7e6, 0.002857, 0.002857),
+            Species(-1.0, 0.0005447, 8.7e6, 0.002857, 0.002857),
+        ),
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
+        output_level=0,
+    )
+    observed = solve_at(config, kx=1e-30, kz=1e-4)["omega"][0]
+
+    result = find_k_for_observation(
+        WaveObservation(omega=observed, plasma=config),
+        n_k=3,
+        n_theta=3,
+        do_classify=False,
+    )
+
+    assert isinstance(result, list)

@@ -19,8 +19,14 @@ import jax.numpy as jnp
 import numpy as onp
 
 from bo.config import constants
+from bo.solvers.em3d_math import (
+    MagnetizedPoleInputs,
+    UnmagnetizedPoleInputs,
+    integral_harmonic_coefficients,
+    magnetized_pole_tensor,
+    unmagnetized_pole_tensor,
+)
 from bo.solvers.jax_bessel import bessel_i_jax
-from bo.utils.integrals import funAn, funBn, funCn
 from bo.utils.jpole import get_jpole_coeffs
 
 jax.config.update("jax_enable_x64", True)
@@ -30,7 +36,7 @@ jax.config.update("jax_enable_x64", True)
 
 def _an_bn_cn_jax(n, as2, As_val, as_val):
     """Compute An, Bn, Cn for magnetized species using JAX-differentiable Bessel."""
-    x = jnp.maximum(as2, 1e-300)  # avoid exact zero
+    x = jnp.maximum(as2, 1e-300)  # avoid exact zero in the Cn denominator
     gm_n = bessel_i_jax(n, x) * jnp.exp(-jnp.abs(x))
     gm_p1 = bessel_i_jax(n + 1, x) * jnp.exp(-jnp.abs(x))
     gm_m1 = bessel_i_jax(n - 1, x) * jnp.exp(-jnp.abs(x))
@@ -50,95 +56,60 @@ def _an_bn_cn_integral_constants(n, as_val, b_val, As_val):
     The quadrature path matches the NumPy/MATLAB implementation for vdsr != 0.
     These coefficients are constants with respect to JAX autodiff.
     """
-    as_np = onp.atleast_1d(float(as_val))
-    b_float = float(b_val)
-    scale = 4.0 / float(As_val)
-    An = scale * funAn(n, as_np, b_float, b_float)[0]
-    Bn = scale * funBn(n, as_np, b_float, b_float)[0]
-    Cn = scale * funCn(n, as_np, b_float, b_float)[0]
-    An0 = scale * funAn(n, as_np, b_float, 0.0)[0]
-    Bn0 = scale * funBn(n, as_np, b_float, 0.0)[0]
-    Cn0 = scale * funCn(n, as_np, b_float, 0.0)[0]
-    return tuple(jnp.asarray(v, dtype=jnp.float64) for v in (An, Bn, Cn, An0, Bn0, Cn0))
+    coeffs = integral_harmonic_coefficients(n, float(as_val), float(b_val), float(As_val))
+    return tuple(jnp.asarray(v, dtype=jnp.float64) for v in coeffs.as_tuple())
 
 
 # ---- Unmagnetized pole terms (JAX) ----
 
 def _unmag_poles_jax(tmp, kx, kz, k, kv2, kv, vtps_v, vtzs, vdsx, vdsy, vdsz,
                      nus, cj_v, lmdT):
-    czj2 = cj_v**2; czj3 = cj_v**3
-    k2 = k**2; kx2 = kx**2; kz2 = kz**2
-
-    p11 = (-1j*nus*((kx*vtps_v)**2*czj2 + kx*vdsx*kv*cj_v + 0.5*(kz*vtzs)**2)/kv2
-           + (k*kx*vtps_v**2)**2/kv**3*czj3
-           + 2*k2*kx*vtps_v**2/kv2*vdsx*czj2
-           + (0.5*vtps_v**2*k2*kz2*vtzs**2/kv**3 + k2*vdsx**2/kv
-              + (lmdT-1)*kx2*kz2*vtps_v**4/kv**3)*cj_v
-           + (lmdT-1)*kx*kz2/kv2*vtps_v**2*vdsx)
-
-    p12 = vdsy*(k2*kx*vtps_v**2*czj2 + k2*vdsx*kv*cj_v + 0.5*(lmdT-1)*kx*kz2*vtps_v**2)/kv2
-    p21 = vdsy*(-1j*nus*kx*kv*cj_v + k2*kx*vtps_v**2*czj2 + k2*vdsx*kv*cj_v
-                + 0.5*(lmdT-1)*kx*kz2*vtps_v**2)/kv2
-    p22 = -0.5*1j*nus + (0.5*vtps_v**2+vdsy**2)*k2/kv*cj_v
-
-    p13 = (-1j*nus*kz*(kx*vtps_v**2*czj2+vdsx*kv*cj_v-0.5*kx*vtps_v**2)/kv2
-           + k2*kx*kz*vtzs**2*vtps_v**2/kv**3*czj3
-           + k2*(kx*vtps_v**2*vdsz+kz*vtzs**2*vdsx)/kv2*czj2
-           + (k2*vdsx*vdsz*kv2-0.5*k2*kx*kz*vtzs**2*vtps_v**2
-              -0.5*(lmdT-1)*(kx2*vtps_v**2-kz2*vtzs**2)*kx*kz*vtps_v**2)/kv**3*cj_v
-           + 0.5*(lmdT-1)*kx*kz*vtps_v**2*(kz*vdsz-kx*vdsx)/kv2)
-
-    p31 = (-1j*nus*kx*(kz*vtzs**2*czj2+vdsz*kv*cj_v-0.5*kz*vtzs**2)/kv2
-           + k2*kx*kz*vtzs**2*vtps_v**2/kv**3*czj3
-           + k2*(kx*vtps_v**2*vdsz+kz*vtzs**2*vdsx)/kv2*czj2
-           + (k2*vdsx*vdsz*kv2-0.5*k2*kx*kz*vtzs**2*vtps_v**2
-              -0.5*(lmdT-1)*(kx2*vtps_v**2-kz2*vtzs**2)*kx*kz*vtps_v**2)/kv**3*cj_v
-           + 0.5*(lmdT-1)*kx*kz*vtps_v**2*(kz*vdsz-kx*vdsx)/kv2)
-
-    p23 = vdsy*(-1j*nus*kz/kv*cj_v + k2*kz*vtzs**2*czj2 + k2*vdsz*kv*cj_v
-                - 0.5*(lmdT-1)*kx2*kz*vtps_v**2)/kv2
-    p32 = vdsy*(k2*kz*vtzs**2*czj2 + k2*vdsz*kv*cj_v - 0.5*(lmdT-1)*kx2*kz*vtps_v**2)/kv2
-
-    p33 = (-1j*nus*(kz2*vtzs**2*czj2+kz*vdsz*kv*cj_v+0.5*kx2*vtps_v**2)/kv2
-           + k2*kz2*vtzs**4/kv**3*czj3 + 2*k2*kz*vtzs**2*vdsz/kv2*czj2
-           + (k2*vdsz**2*kv2+0.5*k2*kx2*vtzs**2*vtps_v**2
-              -(lmdT-1)*kx2*kz2*vtzs**2*vtps_v**2)/kv**3*cj_v
-           - (lmdT-1)*kx2*kz*vtps_v**2*vdsz/kv2)
-
-    return (tmp*p11, tmp*p12, tmp*p13, tmp*p21, tmp*p22, tmp*p23,
-            tmp*p31, tmp*p32, tmp*p33)
+    tensor = unmagnetized_pole_tensor(
+        UnmagnetizedPoleInputs(
+            kx=kx,
+            kz=kz,
+            k=k,
+            kv2=kv2,
+            kv=kv,
+            vt_perp=vtps_v,
+            vt_parallel=vtzs,
+            drift_x=vdsx,
+            drift_y=vdsy,
+            drift_z=vdsz,
+            collision_frequency=nus,
+            pole=cj_v,
+            temperature_ratio=lmdT,
+        )
+    )
+    return tensor.scaled(tmp).as_tuple()
 
 
 # ---- Magnetized pole terms (JAX) ----
 
 def _mag_poles_jax(tmp, n, wcs, kx, kz, vtps_v, vtzs, vdsx, vdsy, vdsz,
                    nus, cz_val, An, Bn, Cn, An0, Bn0, Cn0, vtps_t):
-    nwcs = n*wcs; nk = nwcs/kx
-
-    p11 = (nk+vdsx)*(nk*(nwcs+kx*vdsx-1j*nus)*An/vtps_v**2
-                     + An0*(nk+vdsx)*kz*cz_val/vtzs)
-    p12 = (nk+vdsx)*(vdsy*(nwcs*An/vtps_v**2+An0*kz*cz_val/vtzs)
-                     + 1j*((nwcs-1j*nus)*Bn/vtps_t+Bn0*vtps_t/vtzs*kz*cz_val))
-    p21 = nk*(nwcs+kx*vdsx-1j*nus)*(-1j*vtps_t*Bn+vdsy*An)/vtps_v**2 \
-          + (nk+vdsx)/vtzs*(-1j*vtps_t*Bn0+vdsy*An0)*kz*cz_val
-    p22 = (vdsy*nwcs*(-1j*vtps_t*Bn+vdsy*An)/vtps_v**2
-           + vdsy*(-1j*vtps_t*Bn0+vdsy*An0)/vtzs*kz*cz_val
-           + (nwcs-1j*nus)*(Cn+1j*vdsy*Bn/vtps_t)
-           + vtps_t/vtzs*(vtps_t*Cn0+1j*vdsy*Bn0)*kz*cz_val)
-    p13 = (nk+vdsx)*(nwcs*(cz_val*vtzs+vdsz)*An/vtps_v**2
-                     + An0*(kz*cz_val**2+(kz*vdsz-1j*nus)/vtzs*cz_val))
-    p31 = nk*(nwcs+kx*vdsx-1j*nus)*(cz_val*vtzs+vdsz)*An/vtps_v**2 \
-          + An0*(nk+vdsx)*(cz_val+vdsz/vtzs)*kz*cz_val
-    p23 = ((vdsy*An-1j*vtps_t*Bn)*(cz_val*vtzs+vdsz)*nwcs/vtps_v**2
-           + (vdsy*An0-1j*vtps_t*Bn0)*(kz*cz_val+(kz*vdsz-1j*nus)/vtzs)*cz_val)
-    p32 = (vdsy*(nwcs*An*cz_val*vtzs/vtps_v**2+An0*kz*cz_val**2)
-           + vdsy*vdsz*(nwcs*An/vtps_v**2+An0*kz*cz_val/vtzs)
-           + 1j*((nwcs-1j*nus)*Bn*vtzs/vtps_t+Bn0*kz*vtps_t*cz_val)*(cz_val+vdsz/vtzs))
-    p33 = ((nwcs*(vtzs**2*cz_val+vtzs*vdsz)*An/vtps_v**2
-            + An0*cz_val*(cz_val*kz*vtzs+(kz*vdsz-1j*nus)))*(cz_val+vdsz/vtzs))
-
-    return (tmp*p11, tmp*p12, tmp*p13, tmp*p21, tmp*p22, tmp*p23,
-            tmp*p31, tmp*p32, tmp*p33)
+    tensor = magnetized_pole_tensor(
+        MagnetizedPoleInputs(
+            n=n,
+            wcs=wcs,
+            kx=kx,
+            kz=kz,
+            vt_perp=vtps_v,
+            vt_parallel=vtzs,
+            drift_x=vdsx,
+            drift_y=vdsy,
+            drift_z=vdsz,
+            collision_frequency=nus,
+            pole=cz_val,
+            An=An,
+            Bn=Bn,
+            Cn=Cn,
+            An0=An0,
+            Bn0=Bn0,
+            Cn0=Cn0,
+        )
+    )
+    return tensor.scaled(tmp).as_tuple()
 
 
 # ---- Main builder ----

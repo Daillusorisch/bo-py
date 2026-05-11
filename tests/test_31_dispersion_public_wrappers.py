@@ -1,0 +1,100 @@
+"""Tests for public dispersion/eigensolve/scan wrappers."""
+
+from __future__ import annotations
+
+import numpy as np
+from bo.public import (
+    DispersionScanner,
+    EM3DModel,
+    ES3DModel,
+    FluidModel,
+    ModeMatcher,
+    ScipyEigenSolver,
+    SimulationConfig,
+    SolverConfig,
+    Species,
+    WaveVector,
+)
+
+
+def _cold_config() -> SimulationConfig:
+    return SimulationConfig(
+        B0=1.0e-7,
+        species=(
+            Species(1.0, 1.0, 8.7e6, 0.002857, 0.002857),
+            Species(-1.0, 0.0005447, 8.7e6, 0.002857, 0.002857),
+        ),
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
+        output_level=0,
+    )
+
+
+def test_wave_vector_construction():
+    k = WaveVector.from_magnitude_angle(2.0, 30.0)
+
+    np.testing.assert_allclose(k.magnitude, 2.0)
+    np.testing.assert_allclose(k.theta_deg, 30.0)
+    np.testing.assert_allclose(k.kx, 1.0)
+    np.testing.assert_allclose(k.kz, np.sqrt(3.0))
+
+
+def test_em3d_model_and_eigensolver_solve_one_point():
+    config = _cold_config()
+    model = EM3DModel(config)
+    operator = model.build_operator(WaveVector(kx=1e-30, kz=1e-4))
+    result = ScipyEigenSolver().solve(operator)
+
+    assert result.omega.size > 0
+    assert operator.matrix.shape == result.matrix_shape
+    assert np.isfinite(result.omega).all()
+
+
+def test_es3d_model_and_fluid_model_solve_one_point():
+    es3d_config = SimulationConfig(
+        B0=1.435e-7,
+        species=(
+            Species(1.0, 1.0, 1.0e6, 10.0, 10.0, magnetized=False),
+            Species(-1.0, 0.0005447, 1.0e6, 10.0, 10.0, magnetized=False),
+        ),
+        solver=SolverConfig(model="es3d", harmonics=1, j_poles=8),
+        output_level=0,
+    )
+    es3d_result = ScipyEigenSolver().solve(
+        ES3DModel(es3d_config).build_operator(WaveVector(kx=1e-30, kz=1e-4))
+    )
+    assert es3d_result.omega.size > 0
+
+    fluid_config = SimulationConfig(
+        B0=1.0e-7,
+        species=(
+            Species(1.0, 1.0, 8.7e6, 0.002857, 0.002857),
+            Species(-1.0, 0.0005447, 8.7e6, 0.002857, 0.002857),
+        ),
+        solver=SolverConfig(model="fluid", harmonics=1, j_poles=8),
+        output_level=0,
+    )
+    fluid_result = ScipyEigenSolver().solve(
+        FluidModel(fluid_config).build_operator(WaveVector(kx=1e-30, kz=1e-4))
+    )
+    assert fluid_result.omega.size > 0
+
+
+def test_dispersion_scanner_scans_wave_vectors():
+    config = _cold_config()
+    scanner = DispersionScanner(
+        model=EM3DModel(config),
+        eigensolver=ScipyEigenSolver(),
+        matcher=ModeMatcher(),
+    )
+
+    scan = scanner.scan_magnitude(
+        k_values=[1e-4, 2e-4],
+        theta_deg=0.0,
+        selector=lambda result: ModeMatcher().select_growing(result),
+    )
+
+    k_values, wr, wi = scan.arrays()
+    assert k_values.shape == (2,)
+    assert wr.shape == (2,)
+    assert wi.shape == (2,)
+    assert np.all(np.isfinite(wr))

@@ -13,7 +13,16 @@ from scipy.sparse import csr_matrix, lil_matrix
 from scipy.sparse import eye as speye
 
 from bo.config import constants
-from bo.utils.integrals import funAn, funBn, funCn
+from bo.solvers.em3d_math import (
+    HarmonicCoefficients,
+    MagnetizedPoleInputs,
+    ResponseTensorArrays,
+    UnmagnetizedPoleInputs,
+    bessel_harmonic_coefficients,
+    integral_harmonic_coefficients,
+    magnetized_pole_tensor,
+    unmagnetized_pole_tensor,
+)
 from bo.utils.jpole import get_jpole_coeffs
 
 
@@ -104,25 +113,8 @@ def build_em3d_matrix(
 
     # Storage arrays
     csnj = np.zeros(SNJ, dtype=complex)
-    b11snj = np.zeros(SNJ, dtype=complex)
-    b12snj = np.zeros(SNJ, dtype=complex)
-    b13snj = np.zeros(SNJ, dtype=complex)
-    b21snj = np.zeros(SNJ, dtype=complex)
-    b22snj = np.zeros(SNJ, dtype=complex)
-    b23snj = np.zeros(SNJ, dtype=complex)
-    b31snj = np.zeros(SNJ, dtype=complex)
-    b32snj = np.zeros(SNJ, dtype=complex)
-    b33snj = np.zeros(SNJ, dtype=complex)
-
-    b11s = np.zeros(S, dtype=complex)
-    b12s = np.zeros(S, dtype=complex)
-    b13s = np.zeros(S, dtype=complex)
-    b21s = np.zeros(S, dtype=complex)
-    b22s = np.zeros(S, dtype=complex)
-    b23s = np.zeros(S, dtype=complex)
-    b31s = np.zeros(S, dtype=complex)
-    b32s = np.zeros(S, dtype=complex)
-    b33s = np.zeros(S, dtype=complex)
+    pole_response = ResponseTensorArrays.zeros(SNJ)
+    species_response = ResponseTensorArrays.zeros(S)
 
     ids0 = np.zeros(S, dtype=int)
     ids1 = np.zeros(S, dtype=int)
@@ -174,9 +166,20 @@ def build_em3d_matrix(
                 As_val = Asab[iab, s]
                 for ni, n in enumerate(n_iter):
                     if vdsr_si == 0.0:
-                        _compute_AnBnCn_bessel(n, as_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, ni)
+                        coeffs = bessel_harmonic_coefficients(n, as_val, As_val)
                     else:
-                        _compute_AnBnCn_integral(n, as_val, b_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, ni)
+                        coeffs = integral_harmonic_coefficients(n, as_val, b_val, As_val)
+                    _store_harmonic_coefficients(
+                        coeffs,
+                        iab,
+                        ni,
+                        An_vals,
+                        Bn_vals,
+                        Cn_vals,
+                        An0_vals,
+                        Bn0_vals,
+                        Cn0_vals,
+                    )
 
                     # imethod=1: extra diagonal correction terms (j==1 in MATLAB)
                     if imethod == 1:
@@ -186,9 +189,9 @@ def build_em3d_matrix(
                         p11snj_b = (nwcskx + vdsx_si) * nwcskx * An_vals[iab, ni] / vtps_val ** 2
                         p22snj_b = Cn_vals[iab, ni] + 1j * vdsy_si * Bn_vals[iab, ni] / vtps_val
                         p33snj_b = An0_vals[iab, ni] / 2.0
-                        b11s[s] -= rsab[iab, s] * wps2 * p11snj_b
-                        b22s[s] -= rsab[iab, s] * wps2 * p22snj_b
-                        b33s[s] -= rsab[iab, s] * wps2 * p33snj_b
+                        species_response.b11[s] -= rsab[iab, s] * wps2 * p11snj_b
+                        species_response.b22[s] -= rsab[iab, s] * wps2 * p22snj_b
+                        species_response.b33[s] -= rsab[iab, s] * wps2 * p33snj_b
 
         n_idx = 0
         for n in n_iter:
@@ -209,9 +212,7 @@ def build_em3d_matrix(
                         snj, tmp, kx, kz, k, kv2, kv,
                         vtpsab[iab, s], vtzs, vdsx_si, vdsy_si, vdsz_si,
                         nus, cj[j], lmdT,
-                        b11snj, b12snj, b13snj,
-                        b21snj, b22snj, b23snj,
-                        b31snj, b32snj, b33snj,
+                        *pole_response.as_tuple(),
                     )
                 else:
                     # ===== Magnetized species: pole terms =====
@@ -233,20 +234,10 @@ def build_em3d_matrix(
                             vtpsab[iab, s], vtzs, vdsx_si, vdsy_si, vdsz_si,
                             nus, czjj[j], cj[j],
                             An, Bn, Cn, An0, Bn0, Cn0, vtpsab[iab, s],
-                            b11snj, b12snj, b13snj,
-                            b21snj, b22snj, b23snj,
-                            b31snj, b32snj, b33snj,
+                            *pole_response.as_tuple(),
                         )
 
-                b11s[s] -= b11snj[snj]
-                b12s[s] -= b12snj[snj]
-                b13s[s] -= b13snj[snj]
-                b21s[s] -= b21snj[snj]
-                b22s[s] -= b22snj[snj]
-                b23s[s] -= b23snj[snj]
-                b31s[s] -= b31snj[snj]
-                b32s[s] -= b32snj[snj]
-                b33s[s] -= b33snj[snj]
+                species_response.subtract(s, pole_response.at(snj))
 
                 snj += 1
             n_idx += 1
@@ -255,15 +246,15 @@ def build_em3d_matrix(
     if imethod == 0:
         for s in range(S):
             wps2_s = species_data[s]["wps"] ** 2
-            b11s[s] -= wps2_s
-            b22s[s] -= wps2_s
-            b33s[s] -= wps2_s
+            species_response.b11[s] -= wps2_s
+            species_response.b22[s] -= wps2_s
+            species_response.b33[s] -= wps2_s
     else:
         for s in jds:
             wps2_s = species_data[s]["wps"] ** 2
-            b11s[s] -= wps2_s
-            b22s[s] -= wps2_s
-            b33s[s] -= wps2_s
+            species_response.b11[s] -= wps2_s
+            species_response.b22[s] -= wps2_s
+            species_response.b33[s] -= wps2_s
 
     # --- Assemble the sparse matrix M ---
     # v_snj diagonal and v_snj -> E coupling
@@ -276,19 +267,21 @@ def build_em3d_matrix(
         E_z = SNJ3 + 2
 
         M[jjx, jjx] = csnj[idx]
-        M[jjx, E_x] = b11snj[idx]
-        M[jjx, E_y] = b12snj[idx]
-        M[jjx, E_z] = b13snj[idx]
+        pole_tensor = pole_response.at(idx)
+
+        M[jjx, E_x] = pole_tensor.p11
+        M[jjx, E_y] = pole_tensor.p12
+        M[jjx, E_z] = pole_tensor.p13
 
         M[jjy, jjy] = csnj[idx]
-        M[jjy, E_x] = b21snj[idx]
-        M[jjy, E_y] = b22snj[idx]
-        M[jjy, E_z] = b23snj[idx]
+        M[jjy, E_x] = pole_tensor.p21
+        M[jjy, E_y] = pole_tensor.p22
+        M[jjy, E_z] = pole_tensor.p23
 
         M[jjz, jjz] = csnj[idx]
-        M[jjz, E_x] = b31snj[idx]
-        M[jjz, E_y] = b32snj[idx]
-        M[jjz, E_z] = b33snj[idx]
+        M[jjz, E_x] = pole_tensor.p31
+        M[jjz, E_y] = pole_tensor.p32
+        M[jjz, E_z] = pole_tensor.p33
 
     # E(J), J_{x,y,z} = sum(v_snj_{x,y,z}) for snj in 0..SNJ1-1
     tp = -1.0
@@ -311,15 +304,16 @@ def build_em3d_matrix(
         row_jsy = SNJ1 + SNJ + s
         row_jsz = 2 * SNJ1 + SNJ + s
 
-        M[row_jsx, SNJ3 + 0] = b11s[s]
-        M[row_jsx, SNJ3 + 1] = b12s[s]
-        M[row_jsx, SNJ3 + 2] = b13s[s]
-        M[row_jsy, SNJ3 + 0] = b21s[s]
-        M[row_jsy, SNJ3 + 1] = b22s[s]
-        M[row_jsy, SNJ3 + 2] = b23s[s]
-        M[row_jsz, SNJ3 + 0] = b31s[s]
-        M[row_jsz, SNJ3 + 1] = b32s[s]
-        M[row_jsz, SNJ3 + 2] = b33s[s]
+        species_tensor = species_response.at(s)
+        M[row_jsx, SNJ3 + 0] = species_tensor.p11
+        M[row_jsx, SNJ3 + 1] = species_tensor.p12
+        M[row_jsx, SNJ3 + 2] = species_tensor.p13
+        M[row_jsy, SNJ3 + 0] = species_tensor.p21
+        M[row_jsy, SNJ3 + 1] = species_tensor.p22
+        M[row_jsy, SNJ3 + 2] = species_tensor.p23
+        M[row_jsz, SNJ3 + 0] = species_tensor.p31
+        M[row_jsz, SNJ3 + 1] = species_tensor.p32
+        M[row_jsz, SNJ3 + 2] = species_tensor.p33
 
     # E(B) and B(E) — Faraday and Ampere coupling
     # E(B): ∂B/∂t = ∇×E → in frequency domain: -iωB = ∇×E → B = ...
@@ -364,180 +358,44 @@ def _fill_unmagnetized_poles(
     """Fill p11-p33 pole contributions for unmagnetized species.
     Equations from bo_em3d_matrix.m lines 82-159.
     """
-    czj2 = czj_val**2
-    czj3 = czj_val**3
-    k2 = k**2
-    kx2 = kx**2
-    kz2 = kz**2
+    tensor = unmagnetized_pole_tensor(
+        UnmagnetizedPoleInputs(
+            kx=kx,
+            kz=kz,
+            k=k,
+            kv2=kv2,
+            kv=kv,
+            vt_perp=vtps_val,
+            vt_parallel=vtzs,
+            drift_x=vdsx,
+            drift_y=vdsy,
+            drift_z=vdsz,
+            collision_frequency=nus,
+            pole=czj_val,
+            temperature_ratio=lmdT,
+        )
+    ).scaled(tmp)
+    (
+        p11snj,
+        p12snj,
+        p13snj,
+        p21snj,
+        p22snj,
+        p23snj,
+        p31snj,
+        p32snj,
+        p33snj,
+    ) = tensor.as_tuple()
 
-    p11snj = (
-        -1j * nus
-        * (
-            (kx * vtps_val) ** 2 * czj2
-            + kx * vdsx * kv * czj_val
-            + 0.5 * (kz * vtzs) ** 2
-        )
-        / kv2
-        + (k * kx * vtps_val**2) ** 2 / kv**3 * czj3
-        + 2.0 * k2 * kx * vtps_val**2 / kv2 * vdsx * czj2
-        + (
-            0.5 * vtps_val**2 * k2 * kz2 * vtzs**2 / kv**3
-            + k2 * vdsx**2 / kv
-            + (lmdT - 1.0) * kx2 * kz2 * vtps_val**4 / kv**3
-        )
-        * czj_val
-        + (lmdT - 1.0) * kx * kz2 / kv2 * vtps_val**2 * vdsx
-    )
-
-    p12snj = (
-        vdsy
-        * (
-            k2 * kx * vtps_val**2 * czj2
-            + k2 * vdsx * kv * czj_val
-            + 0.5 * (lmdT - 1.0) * kx * kz2 * vtps_val**2
-        )
-        / kv2
-    )
-
-    p21snj = (
-        vdsy
-        * (
-            -1j * nus * kx * kv * czj_val
-            + k2 * kx * vtps_val**2 * czj2
-            + k2 * vdsx * kv * czj_val
-            + 0.5 * (lmdT - 1.0) * kx * kz2 * vtps_val**2
-        )
-        / kv2
-    )
-
-    p22snj = (
-        -0.5 * 1j * nus
-        + (0.5 * vtps_val**2 + vdsy**2) * k2 / kv * czj_val
-    )
-
-    p13snj = (
-        -1j
-        * nus
-        * kz
-        * (
-            kx * vtps_val**2 * czj2
-            + vdsx * kv * czj_val
-            - 0.5 * kx * vtps_val**2
-        )
-        / kv2
-        + k2 * kx * kz * vtzs**2 * vtps_val**2 / kv**3 * czj3
-        + k2
-        * (kx * vtps_val**2 * vdsz + kz * vtzs**2 * vdsx)
-        / kv2
-        * czj2
-        + (
-            k2 * vdsx * vdsz * kv2
-            - 0.5 * k2 * kx * kz * vtzs**2 * vtps_val**2
-            - 0.5
-            * (lmdT - 1.0)
-            * (kx2 * vtps_val**2 - kz2 * vtzs**2)
-            * kx
-            * kz
-            * vtps_val**2
-        )
-        / kv**3
-        * czj_val
-        + 0.5
-        * (lmdT - 1.0)
-        * kx
-        * kz
-        * vtps_val**2
-        * (kz * vdsz - kx * vdsx)
-        / kv2
-    )
-
-    p31snj = (
-        -1j
-        * nus
-        * kx
-        * (
-            kz * vtzs**2 * czj2
-            + vdsz * kv * czj_val
-            - 0.5 * kz * vtzs**2
-        )
-        / kv2
-        + k2 * kx * kz * vtzs**2 * vtps_val**2 / kv**3 * czj3
-        + k2
-        * (kx * vtps_val**2 * vdsz + kz * vtzs**2 * vdsx)
-        / kv2
-        * czj2
-        + (
-            k2 * vdsx * vdsz * kv2
-            - 0.5 * k2 * kx * kz * vtzs**2 * vtps_val**2
-            - 0.5
-            * (lmdT - 1.0)
-            * (kx2 * vtps_val**2 - kz2 * vtzs**2)
-            * kx
-            * kz
-            * vtps_val**2
-        )
-        / kv**3
-        * czj_val
-        + 0.5
-        * (lmdT - 1.0)
-        * kx
-        * kz
-        * vtps_val**2
-        * (kz * vdsz - kx * vdsx)
-        / kv2
-    )
-
-    p23snj = (
-        vdsy
-        * (
-            -1j * nus * kz / kv * czj_val
-            + k2 * kz * vtzs**2 * czj2
-            + k2 * vdsz * kv * czj_val
-            - 0.5 * (lmdT - 1.0) * kx2 * kz * vtps_val**2
-        )
-        / kv2
-    )
-
-    p32snj = (
-        vdsy
-        * (
-            k2 * kz * vtzs**2 * czj2
-            + k2 * vdsz * kv * czj_val
-            - 0.5 * (lmdT - 1.0) * kx2 * kz * vtps_val**2
-        )
-        / kv2
-    )
-
-    p33snj = (
-        -1j
-        * nus
-        * (
-            kz2 * vtzs**2 * czj2
-            + kz * vdsz * kv * czj_val
-            + 0.5 * kx2 * vtps_val**2
-        )
-        / kv2
-        + k2 * kz2 * vtzs**4 / kv**3 * czj3
-        + 2.0 * k2 * kz * vtzs**2 * vdsz / kv2 * czj2
-        + (
-            k2 * vdsz**2 * kv2
-            + 0.5 * k2 * kx2 * vtzs**2 * vtps_val**2
-            - (lmdT - 1.0) * kx2 * kz2 * vtzs**2 * vtps_val**2
-        )
-        / kv**3
-        * czj_val
-        - (lmdT - 1.0) * kx2 * kz * vtps_val**2 * vdsz / kv2
-    )
-
-    b11snj[snj] = tmp * p11snj
-    b12snj[snj] = tmp * p12snj
-    b13snj[snj] = tmp * p13snj
-    b21snj[snj] = tmp * p21snj
-    b22snj[snj] = tmp * p22snj
-    b23snj[snj] = tmp * p23snj
-    b31snj[snj] = tmp * p31snj
-    b32snj[snj] = tmp * p32snj
-    b33snj[snj] = tmp * p33snj
+    b11snj[snj] = p11snj
+    b12snj[snj] = p12snj
+    b13snj[snj] = p13snj
+    b21snj[snj] = p21snj
+    b22snj[snj] = p22snj
+    b23snj[snj] = p23snj
+    b31snj[snj] = p31snj
+    b32snj[snj] = p32snj
+    b33snj[snj] = p33snj
 
 
 def _fill_magnetized_poles(
@@ -552,142 +410,115 @@ def _fill_magnetized_poles(
     """Fill p11-p33 pole contributions for magnetized species.
     Equations from bo_em3d_matrix.m lines 189-316.
     """
-    nwcs = n * wcs
-    nwcskx = nwcs / kx
-
-    p11snj = (nwcskx + vdsx) * (
-        nwcskx
-        * (nwcs + kx * vdsx - 1j * nus)
-        * An
-        / vtps_val**2
-        + An0 * (nwcskx + vdsx) * kz * czjj_j / vtzs
-    )
-
-    p12snj = (nwcskx + vdsx) * (
-        vdsy * (nwcs * An / vtps_val**2 + An0 * kz * czjj_j / vtzs)
-        + 1j
-        * (
-            (nwcs - 1j * nus) * Bn / vtps_t
-            + Bn0 * vtps_t / vtzs * kz * czjj_j
+    tensor = magnetized_pole_tensor(
+        MagnetizedPoleInputs(
+            n=n,
+            wcs=wcs,
+            kx=kx,
+            kz=kz,
+            vt_perp=vtps_val,
+            vt_parallel=vtzs,
+            drift_x=vdsx,
+            drift_y=vdsy,
+            drift_z=vdsz,
+            collision_frequency=nus,
+            pole=czjj_j,
+            An=An,
+            Bn=Bn,
+            Cn=Cn,
+            An0=An0,
+            Bn0=Bn0,
+            Cn0=Cn0,
         )
-    )
+    ).scaled(tmp)
+    (
+        p11snj,
+        p12snj,
+        p13snj,
+        p21snj,
+        p22snj,
+        p23snj,
+        p31snj,
+        p32snj,
+        p33snj,
+    ) = tensor.as_tuple()
 
-    p21snj = (
-        nwcskx
-        * (nwcs + kx * vdsx - 1j * nus)
-        * (-1j * vtps_t * Bn + vdsy * An)
-        / vtps_val**2
-        + (nwcskx + vdsx)
-        / vtzs
-        * (-1j * vtps_t * Bn0 + vdsy * An0)
-        * kz
-        * czjj_j
-    )
-
-    p22snj = (
-        vdsy
-        * nwcs
-        * (-1j * vtps_t * Bn + vdsy * An)
-        / vtps_val**2
-        + vdsy
-        * (-1j * vtps_t * Bn0 + vdsy * An0)
-        / vtzs
-        * kz
-        * czjj_j
-        + (nwcs - 1j * nus) * (Cn + 1j * vdsy * Bn / vtps_t)
-        + vtps_t
-        / vtzs
-        * (vtps_t * Cn0 + 1j * vdsy * Bn0)
-        * kz
-        * czjj_j
-    )
-
-    p13snj = (nwcskx + vdsx) * (
-        nwcs * (czjj_j * vtzs + vdsz) * An / vtps_val**2
-        + An0 * (kz * czjj_j**2 + (kz * vdsz - 1j * nus) / vtzs * czjj_j)
-    )
-
-    p31snj = (
-        nwcskx
-        * (nwcs + kx * vdsx - 1j * nus)
-        * (czjj_j * vtzs + vdsz)
-        * An
-        / vtps_val**2
-        + An0 * (nwcskx + vdsx) * (czjj_j + vdsz / vtzs) * kz * czjj_j
-    )
-
-    p23snj = (
-        (vdsy * An - 1j * vtps_t * Bn)
-        * (czjj_j * vtzs + vdsz)
-        * nwcs
-        / vtps_val**2
-        + (vdsy * An0 - 1j * vtps_t * Bn0)
-        * (kz * czjj_j + (kz * vdsz - 1j * nus) / vtzs)
-        * czjj_j
-    )
-
-    p32snj = (
-        vdsy * (nwcs * An * czjj_j * vtzs / vtps_val**2 + An0 * kz * czjj_j**2)
-        + vdsy
-        * vdsz
-        * (nwcs * An / vtps_val**2 + An0 * kz * czjj_j / vtzs)
-        + 1j
-        * ((nwcs - 1j * nus) * Bn * vtzs / vtps_t + Bn0 * kz * vtps_t * czjj_j)
-        * (czjj_j + vdsz / vtzs)
-    )
-
-    p33snj = (
-        (
-            nwcs
-            * (vtzs**2 * czjj_j + vtzs * vdsz)
-            * An
-            / vtps_val**2
-            + An0
-            * czjj_j
-            * (czjj_j * kz * vtzs + (kz * vdsz - 1j * nus))
-        )
-        * (czjj_j + vdsz / vtzs)
-    )
-
-    b11snj[snj] += tmp * p11snj
-    b12snj[snj] += tmp * p12snj
-    b13snj[snj] += tmp * p13snj
-    b21snj[snj] += tmp * p21snj
-    b22snj[snj] += tmp * p22snj
-    b23snj[snj] += tmp * p23snj
-    b31snj[snj] += tmp * p31snj
-    b32snj[snj] += tmp * p32snj
-    b33snj[snj] += tmp * p33snj
+    b11snj[snj] += p11snj
+    b12snj[snj] += p12snj
+    b13snj[snj] += p13snj
+    b21snj[snj] += p21snj
+    b22snj[snj] += p22snj
+    b23snj[snj] += p23snj
+    b31snj[snj] += p31snj
+    b32snj[snj] += p32snj
+    b33snj[snj] += p33snj
 
 
 def _compute_AnBnCn_bessel(n, as_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, n_idx):
-    """Compute An, Bn, Cn using Bessel function expansion (vdsr=0 case).
-
-    Gamn  = exp(-|as2|) * I_n(as2)           (scaled Bessel I)
-    Gamnp = exp(-|as2|) * (I_{n+1}+I_{n-1}-2I_n) / 2  (related to I_n derivative)
-    """
-    from scipy.special import iv as besseli
-    as2 = 0.5 * as_val**2
-    gamn = besseli(n, as2) * np.exp(-abs(as2))
-    gamnp = (
-        besseli(n + 1, as2) + besseli(n - 1, as2) - 2.0 * besseli(n, as2)
-    ) * np.exp(-abs(as2)) / 2.0
-    An = 4.0 / As_val * gamn / 2.0
-    Bn = 4.0 / As_val * gamnp * as_val / 4.0
-    Cn = 4.0 / As_val * (gamn * n**2 / as2 / 4.0 - gamnp * as2 / 2.0)
-    An_vals[iab, n_idx] = An
-    Bn_vals[iab, n_idx] = Bn
-    Cn_vals[iab, n_idx] = Cn
-    An0_vals[iab, n_idx] = An
-    Bn0_vals[iab, n_idx] = Bn
-    Cn0_vals[iab, n_idx] = Cn
+    """Compute An, Bn, Cn using Bessel function expansion (vdsr=0 case)."""
+    coeffs = bessel_harmonic_coefficients(n, as_val, As_val)
+    _store_harmonic_coefficients(
+        coeffs,
+        iab,
+        n_idx,
+        An_vals,
+        Bn_vals,
+        Cn_vals,
+        An0_vals,
+        Bn0_vals,
+        Cn0_vals,
+    )
 
 
 def _compute_AnBnCn_integral(n, as_val, b_val, As_val, iab, An_vals, Bn_vals, Cn_vals, An0_vals, Bn0_vals, Cn0_vals, n_idx):
-    """Compute An, Bn, Cn using numerical integration (ring beam, vdsr≠0 case)."""
-    An_vals[iab, n_idx] = 4.0 / As_val * funAn(n, np.atleast_1d(as_val), b_val, b_val)[0]
-    Bn_vals[iab, n_idx] = 4.0 / As_val * funBn(n, np.atleast_1d(as_val), b_val, b_val)[0]
-    Cn_vals[iab, n_idx] = 4.0 / As_val * funCn(n, np.atleast_1d(as_val), b_val, b_val)[0]
-    An0_vals[iab, n_idx] = 4.0 / As_val * funAn(n, np.atleast_1d(as_val), b_val, 0.0)[0]
-    Bn0_vals[iab, n_idx] = 4.0 / As_val * funBn(n, np.atleast_1d(as_val), b_val, 0.0)[0]
-    Cn0_vals[iab, n_idx] = 4.0 / As_val * funCn(n, np.atleast_1d(as_val), b_val, 0.0)[0]
+    """Compute An, Bn, Cn using numerical integration for ring beams."""
+    coeffs = integral_harmonic_coefficients(n, as_val, b_val, As_val)
+    _store_harmonic_coefficients(
+        coeffs,
+        iab,
+        n_idx,
+        An_vals,
+        Bn_vals,
+        Cn_vals,
+        An0_vals,
+        Bn0_vals,
+        Cn0_vals,
+    )
+
+
+def _store_harmonic_coefficients(
+    coeffs: HarmonicCoefficients,
+    iab: int,
+    n_idx: int,
+    An_vals,
+    Bn_vals,
+    Cn_vals,
+    An0_vals,
+    Bn0_vals,
+    Cn0_vals,
+) -> None:
+    """Store named harmonic coefficients into legacy coefficient arrays.
+
+    Role:
+        Bridges the new named ``HarmonicCoefficients`` value object to the
+        current MATLAB-style coefficient arrays used by matrix assembly.
+
+    Formula:
+        An_vals[iab,n] = A_n, Bn_vals[iab,n] = B_n, Cn_vals[iab,n] = C_n,
+        and similarly for A_n0, B_n0, C_n0.
+
+    Units:
+        Values are copied without conversion.
+
+    Branch assumptions:
+        Array indices have already been selected by the caller.
+
+    Reference:
+        Transitional compatibility layer for ``bo_em3d_matrix.m`` port.
+    """
+    An_vals[iab, n_idx] = coeffs.An
+    Bn_vals[iab, n_idx] = coeffs.Bn
+    Cn_vals[iab, n_idx] = coeffs.Cn
+    An0_vals[iab, n_idx] = coeffs.An0
+    Bn0_vals[iab, n_idx] = coeffs.Bn0
+    Cn0_vals[iab, n_idx] = coeffs.Cn0

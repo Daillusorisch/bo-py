@@ -1,0 +1,52 @@
+"""Tests for typed plasma and unit-system core models."""
+
+from __future__ import annotations
+
+import numpy as np
+from bo.core.plasma import PlasmaState
+from bo.core.public_models import Species
+from bo.core.units import UnitSystem
+from bo.public import PlasmaState as PublicPlasmaState
+from bo.public import UnitSystem as PublicUnitSystem
+
+
+def test_unit_system_factories_are_value_objects():
+    si = UnitSystem.si()
+    normalized = UnitSystem.normalized_c300_mass_ratio_900()
+
+    assert si.c2 > normalized.c2
+    assert normalized.c2 == 300.0**2
+    assert normalized.epsilon0 == 1.0
+    assert normalized.kB == 1.0
+    assert normalized.qe == 1.0
+    assert normalized.mp == 1.0
+    assert normalized.me == 1.0 / 900.0
+
+
+def test_plasma_state_derives_typed_species_and_normalization():
+    plasma = PlasmaState(
+        B0=1.0e-7,
+        species=(
+            Species(1.0, 1.0, 8.7e6, 0.002857, 0.002857),
+            Species(-1.0, 0.0005447, 8.7e6, 0.002857, 0.002857),
+        ),
+        normalization_mode="default",
+    )
+
+    derived = plasma.derive()
+
+    assert len(derived.species) == 2
+    assert derived.species[0].plasma_frequency > 0.0
+    assert derived.species[0].gyrofrequency > 0.0
+    assert derived.species[1].gyrofrequency < 0.0
+    assert derived.normalization.frequency > 0.0
+    assert derived.normalization.wavenumber > 0.0
+    np.testing.assert_allclose(
+        derived.legacy_species[0]["wps"],
+        derived.species[0].plasma_frequency,
+    )
+
+
+def test_core_models_are_publicly_exported():
+    assert PublicUnitSystem.si().qe == UnitSystem.si().qe
+    assert PublicPlasmaState is PlasmaState

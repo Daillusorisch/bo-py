@@ -41,6 +41,27 @@ def test_run_simulation_public_entry_returns_results():
     assert np.isfinite(results["omega"]).all()
 
 
+def test_run_simulation_accepts_loaded_config_object():
+    from bo.simulation import run_simulation
+
+    sim = load_config("examples/coldplasma/parameters.toml")
+    results = run_simulation(sim)
+
+    assert "omega" in results
+    assert results["omega"].size > 0
+
+
+def test_public_module_exposes_needed_functions():
+    from bo.public import load_config as public_load_config
+    from bo.public import run_simulation
+
+    sim = public_load_config("examples/coldplasma/parameters.toml")
+    results = run_simulation(sim)
+
+    assert sim.S > 0
+    assert results["omega"].size > 0
+
+
 def test_wavek_parallel_coordinates_match_bo_parallel_root():
     from bo.solvers.em3d_jax import make_dense_M_jax, tracked_eigval
     from wavek.verify import verify_root

@@ -11,6 +11,7 @@ Reference: bo_fluid_matrix.m
 from scipy.sparse import csr_matrix, lil_matrix
 
 from bo.config import constants
+from bo.solvers.fluid_math import FluidSpeciesBlockInputs, fluid_species_block
 
 
 def build_fluid_matrix(
@@ -54,7 +55,6 @@ def build_fluid_matrix(
         sp = species_data[s]
         ind = s * 4
 
-        kvds = kx * sp["vdsx_SI"] + kz * sp["vdsz_SI"]
         wcs_s = sp["wcs"]
         qs_SI = sp["qs_SI"]
         ms_SI = sp["ms_SI"]
@@ -69,48 +69,60 @@ def build_fluid_matrix(
         else:
             PspB0 = 0.0
             PszB0 = 0.0
+        block = fluid_species_block(
+            FluidSpeciesBlockInputs(
+                kx=kx,
+                kz=kz,
+                vdsx=sp["vdsx_SI"],
+                vdsy=sp["vdsy_SI"],
+                vdsz=sp["vdsz_SI"],
+                gyrofrequency=wcs_s,
+                charge_to_mass=qs_SI / ms_SI,
+                density=ns0,
+                csp=csp[s],
+                csz=csz[s],
+                psp_over_b0=PspB0,
+                psz_over_b0=PszB0,
+                mass_density=rhoms,
+                gamma_perp=gammaps[s],
+                gamma_parallel=gammazs[s],
+                fluid_model=ifluidmodel,
+            )
+        )
 
         # dn ~ n & v
-        M[ind, ind] = kvds
-        M[ind, ind + 1] = kx * ns0
-        M[ind, ind + 3] = kz * ns0
+        M[ind, ind] = block.dn_dn
+        M[ind, ind + 1] = block.dn_dvx
+        M[ind, ind + 3] = block.dn_dvz
 
         # dv ~ n
-        M[ind + 1, ind] = kx * csp[s] ** 2 / ns0
-        M[ind + 3, ind] = kz * csz[s] ** 2 / ns0
+        M[ind + 1, ind] = block.dvx_dn
+        M[ind + 3, ind] = block.dvz_dn
 
         # dv ~ v (diagonal)
-        M[ind + 1, ind + 1] = kvds
-        M[ind + 2, ind + 2] = kvds
-        M[ind + 3, ind + 3] = kvds
+        M[ind + 1, ind + 1] = block.dvx_dvx
+        M[ind + 2, ind + 2] = block.dvy_dvy
+        M[ind + 3, ind + 3] = block.dvz_dvz
 
         # dv ~ v (wcs coupling)
-        M[ind + 2, ind + 1] = -1j * wcs_s
-        M[ind + 1, ind + 2] = 1j * wcs_s
+        M[ind + 2, ind + 1] = block.dvy_dvx
+        M[ind + 1, ind + 2] = block.dvx_dvy
 
         # dv ~ E
-        M[ind + 1, SJ + 0] = 1j * qs_SI / ms_SI
-        M[ind + 2, SJ + 1] = 1j * qs_SI / ms_SI
-        M[ind + 3, SJ + 2] = 1j * qs_SI / ms_SI
+        M[ind + 1, SJ + 0] = block.dvx_ex
+        M[ind + 2, SJ + 1] = block.dvy_ey
+        M[ind + 3, SJ + 2] = block.dvz_ez
 
         # dv ~ B
-        M[ind + 1, SJ + 3] = kz * (PszB0 - PspB0) / rhoms
-        M[ind + 1, SJ + 4] = -1j * qs_SI / ms_SI * sp["vdsz_SI"]
-        M[ind + 1, SJ + 5] = (
-            1j * qs_SI / ms_SI * sp["vdsy_SI"]
-            + (ifluidmodel == 2) * kx * PspB0 * (gammaps[s] - 1.0) / rhoms
-        )
-        M[ind + 2, SJ + 3] = 1j * qs_SI / ms_SI * sp["vdsz_SI"]
-        M[ind + 2, SJ + 4] = kz * (PszB0 - PspB0) / rhoms
-        M[ind + 2, SJ + 5] = -1j * qs_SI / ms_SI * sp["vdsx_SI"]
-        M[ind + 3, SJ + 3] = (
-            -1j * qs_SI / ms_SI * sp["vdsy_SI"]
-            + kx * (PszB0 - PspB0) / rhoms * 1
-        )
-        M[ind + 3, SJ + 4] = 1j * qs_SI / ms_SI * sp["vdsx_SI"]
-        M[ind + 3, SJ + 5] = (
-            -(ifluidmodel == 2) * kz * PszB0 * (gammazs[s] - 1.0) / rhoms
-        )
+        M[ind + 1, SJ + 3] = block.dvx_bx
+        M[ind + 1, SJ + 4] = block.dvx_by
+        M[ind + 1, SJ + 5] = block.dvx_bz
+        M[ind + 2, SJ + 3] = block.dvy_bx
+        M[ind + 2, SJ + 4] = block.dvy_by
+        M[ind + 2, SJ + 5] = block.dvy_bz
+        M[ind + 3, SJ + 3] = block.dvz_bx
+        M[ind + 3, SJ + 4] = block.dvz_by
+        M[ind + 3, SJ + 5] = block.dvz_bz
 
         # dE ~ n
         M[SJ + 0, ind] = -1j * qs_SI * sp["vdsx_SI"] / constants.EPSILON0

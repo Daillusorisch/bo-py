@@ -6,14 +6,79 @@ Layer 2: find_k_from_bins — given omega_obs and VDF bin data,
           jointly fit VDF parameters and find k (future).
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from bo.config.constants import KB
+from bo.core.public_models import SimulationConfig
+from bo.physics.losscone import compute_losscone_params
+from bo.physics.species import compute_species
 
 from wavek.classify import classify_all
 from wavek.core import scan_grid
 from wavek.grid import compute_k_range
 from wavek.refine import refine_all
+
+
+@dataclass(frozen=True)
+class WaveObservation:
+    """Observed wave frequency and plasma model for k inversion."""
+
+    omega: complex
+    plasma: SimulationConfig
+    polarization: dict[str, float] | None = None
+
+
+def find_k_for_observation(
+    observation: WaveObservation,
+    **find_k_kwargs: Any,
+) -> list[dict[str, Any]]:
+    """Find candidate k vectors from a public BO plasma configuration.
+
+    Role:
+        Lets WaveK depend on BO's public config object instead of requiring
+        callers to manually compute legacy species/loss-cone dictionaries.
+
+    Formula:
+        Converts ``SimulationConfig`` to current BO derived species and
+        loss-cone data, then delegates to existing ``find_k``.
+
+    Units:
+        ``observation.omega`` is an angular frequency in the active BO unit
+        system. The plasma config uses BO public-model units.
+
+    Branch assumptions:
+        This is a compatibility layer; the existing WaveK grid/refine pipeline
+        still uses legacy dictionaries internally.
+
+    Reference:
+        WaveK migration plan from direct BO internals to BO public functions.
+    """
+    sim = observation.plasma.to_legacy()
+    species_data = compute_species(sim.species, sim.B0, sim.munit)
+    lcone_data = compute_losscone_params(
+        np.array([sp["alphas"] for sp in species_data]),
+        np.array([sp["Deltas"] for sp in species_data]),
+        np.array([sp["Tps_SI"] for sp in species_data]),
+        np.array([sp["ms_SI"] for sp in species_data]),
+        np.array([sp["vdsr_SI"] for sp in species_data]),
+        np.array([sp["wcs"] for sp in species_data]),
+        KB,
+    )
+    lcone_data["lmdTab"] = (
+        np.array([sp["Tzs_SI"] for sp in species_data])[np.newaxis, :]
+        / lcone_data["Tpsab"]
+    )
+    return find_k(
+        observation.omega,
+        species_data,
+        lcone_data,
+        J=sim.J,
+        N_default=sim.N,
+        iem=sim.iem,
+        **find_k_kwargs,
+    )
 
 
 def find_k(

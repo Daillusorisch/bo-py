@@ -11,6 +11,14 @@ Reference: bo_es3d_matrix.m
 import numpy as np
 from scipy.sparse import csr_matrix, lil_matrix
 
+from bo.solvers.em3d_math import (
+    bessel_harmonic_coefficients,
+    integral_harmonic_coefficients,
+)
+from bo.solvers.es3d_math import (
+    es3d_magnetized_response,
+    es3d_unmagnetized_response,
+)
 from bo.utils.jpole import get_jpole_coeffs
 
 
@@ -114,13 +122,12 @@ def build_es3d_matrix(
                         + kx * vdsx_si
                         - 1j * nus
                     )
-                    bsnj[snj] = (
-                        2.0
-                        * rsab[iab, s]
-                        * wps2
-                        * bj[j]
-                        * cj[j]
-                        / kvts_val
+                    bsnj[snj] = es3d_unmagnetized_response(
+                        branch_weight=rsab[iab, s],
+                        plasma_frequency_squared=wps2,
+                        pole_weight=bj[j],
+                        pole=cj[j],
+                        projected_thermal_speed=kvts_val,
                     )
                     snj += 1
         else:
@@ -146,16 +153,18 @@ def build_es3d_matrix(
                             ring_beam=(sp["vdsr"] != 0.0),
                         )
 
-                        bsnj[snj] += (
-                            rsab[iab, s]
-                            * wps2
-                            * bj[j]
-                            * (
-                                Anab0 * kz / vtzs * czjj[j]
-                                + Anab0 * n * wcs_s
-                                / (vtpsab[iab, s] ** 2)
-                            )
-                            / (k**2)
+                        bsnj[snj] += es3d_magnetized_response(
+                            branch_weight=rsab[iab, s],
+                            plasma_frequency_squared=wps2,
+                            pole_weight=bj[j],
+                            harmonic_coefficient=Anab0,
+                            kz=kz,
+                            vt_parallel=vtzs,
+                            pole=czjj[j],
+                            n=n,
+                            gyrofrequency=wcs_s,
+                            vt_perp=vtpsab[iab, s],
+                            k_squared=k**2,
                         )
                     snj += 1
 
@@ -176,13 +185,6 @@ def build_es3d_matrix(
 
 def _compute_An(n, asab_val, bs_val, As_val, ring_beam=False):
     """Compute A_n coefficient for magnetized species."""
-    import numpy as np
-    from scipy.special import iv as besseli
-
     if not ring_beam:
-        as2 = 0.5 * asab_val**2
-        gamn = besseli(n, as2) * np.exp(-abs(as2))
-        return 4.0 / As_val * gamn / 2.0
-    else:
-        from bo.utils.integrals import funAn
-        return 4.0 / As_val * funAn(n, np.atleast_1d(asab_val), bs_val, bs_val)[0]
+        return bessel_harmonic_coefficients(n, asab_val, As_val).An
+    return integral_harmonic_coefficients(n, asab_val, bs_val, As_val).An
