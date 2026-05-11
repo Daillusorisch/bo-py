@@ -8,6 +8,7 @@ from bo.public import (
     SimulationConfig,
     SolverConfig,
     Species,
+    UnitSystem,
     load_config,
     load_simulation_config,
     run_simulation,
@@ -138,16 +139,31 @@ def test_public_config_conversion_preserves_species_fields():
 
 
 def test_public_config_converts_to_plasma_state():
+    units = UnitSystem.normalized_c300_mass_ratio_900()
     config = SimulationConfig(
         B0=1.0e-7,
         species=(Species(1.0, 1.0, 8.7e6, 0.002857, 0.002857),),
+        units=units,
     )
 
     plasma = config.to_plasma_state()
 
     assert plasma.B0 == config.B0
     assert plasma.species == config.species
+    assert plasma.units == units
     assert plasma.normalization_mode == config.normalization_mode
+
+
+def test_public_config_defaults_munit_from_unit_system():
+    units = UnitSystem.normalized_c300_mass_ratio_900()
+    config = SimulationConfig(
+        B0=1.0,
+        species=(Species(1.0, 1.0, 1.0, 1.0, 1.0),),
+        units=units,
+    )
+
+    assert config.munit == units.munit
+    assert config.to_legacy().munit == units.munit
 
 
 def test_solve_at_returns_eigenvalues_for_public_config():

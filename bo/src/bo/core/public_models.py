@@ -8,6 +8,13 @@ from typing import Literal
 from bo.config.params import SimulationParams, SpeciesParams
 
 
+def _default_units():
+    """Return default SI units without importing bo.core at module import time."""
+    from bo.core.units import UnitSystem
+
+    return UnitSystem.si()
+
+
 @dataclass(frozen=True)
 class Species:
     """Public species configuration.
@@ -261,9 +268,35 @@ class SimulationConfig:
     scan: ScanConfig = field(default_factory=ScanConfig)
     output_level: int = 2
     savepath: str = "./output/"
-    munit: float = 1.6726219e-27
+    munit: float | None = None
+    units: object = field(default_factory=_default_units)
     normalization_mode: str = "default"
     ion_species_indices: tuple[int, ...] | None = None
+
+    def __post_init__(self) -> None:
+        """Fill compatibility mass unit from the selected unit system.
+
+        Role:
+            Keeps ``SimulationConfig`` internally consistent when callers choose
+            a non-SI ``UnitSystem``.
+
+        Formula:
+            If no explicit ``munit`` is provided, set
+
+                munit = units.munit.
+
+        Units:
+            ``munit`` is the physical mass represented by species mass_number=1
+            in the selected unit convention.
+
+        Branch assumptions:
+            An explicit ``munit`` still wins for legacy compatibility cases.
+
+        Reference:
+            Existing BO ``SimulationParams.munit`` convention.
+        """
+        if self.munit is None:
+            object.__setattr__(self, "munit", self.units.munit)
 
     @classmethod
     def from_legacy(cls, params: SimulationParams) -> SimulationConfig:
@@ -301,6 +334,7 @@ class SimulationConfig:
             output_level=params.iout,
             savepath=params.savepath,
             munit=params.munit,
+            units=_default_units(),
             normalization_mode=params.norm_mode,
             ion_species_indices=tuple(params.ion_species_indices)
             if params.ion_species_indices is not None
@@ -323,7 +357,7 @@ class SimulationConfig:
             pa_range=self.scan.a_range,
             pb_range=self.scan.b_range,
             iout=self.output_level,
-            munit=self.munit,
+            munit=float(self.munit),
             norm_mode=self.normalization_mode,
             ion_species_indices=list(self.ion_species_indices)
             if self.ion_species_indices is not None
@@ -338,6 +372,7 @@ class SimulationConfig:
         return PlasmaState(
             B0=self.B0,
             species=self.species,
+            units=self.units,
             normalization_mode=self.normalization_mode,
             ion_species_indices=self.ion_species_indices or (),
         )

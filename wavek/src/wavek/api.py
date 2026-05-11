@@ -1,9 +1,9 @@
-"""Public API for wave-k inversion.
+﻿"""Public functions for wave-vector inversion.
 
-Layer 1: find_k — given omega_obs and known (species_data, lcone_data),
-          find all candidate k vectors.
-Layer 2: find_k_from_bins — given omega_obs and VDF bin data,
-          jointly fit VDF parameters and find k (future).
+Layer 1: find_k receives observed omega and derived species/loss-cone arrays.
+Layer 2: find_k_for_observation receives a BO public SimulationConfig.
+Layer 3: find_k_from_bins reserves a public entry for joint VDF/k fitting.
+
 """
 
 from dataclasses import dataclass
@@ -46,8 +46,8 @@ def find_k_for_observation(
         system. The plasma config uses BO public-model units.
 
     Branch assumptions:
-        This is a compatibility layer; the existing WaveK grid/refine pipeline
-        still uses legacy dictionaries internally.
+        The WaveK grid/refine pipeline still consumes derived compatibility
+        arrays, while BO public objects own their construction.
 
     Reference:
         WaveK migration plan from direct BO internals to BO public functions.
@@ -183,9 +183,9 @@ def find_k_from_bins(
     optimize: bool = False,
     **find_k_kwargs: Any,
 ) -> dict[str, Any]:
-    """Layer 2 API: jointly infer VDF parameters and k from binned particle data.
+    """Reserved public entry for joint VDF-parameter and k inference.
 
-    Currently a placeholder — returns empty results. Full implementation
+    Currently a placeholder that returns empty results. Full implementation
     requires Gaussian mixture fitting + joint optimization.
 
     Args:
@@ -196,7 +196,7 @@ def find_k_from_bins(
         B0: Background magnetic field (T).
         species: Dict with 'mass' (proton mass units) and 'charge' (e units).
         n_components: Number of bi-Maxwellian components for fitting.
-        optimize: If True, perform joint optimization (future).
+        optimize: If True, request joint optimization once implemented.
 
     Returns:
         dict with keys: solutions, fitted_species, vdf_loss, physics_loss
@@ -208,3 +208,4 @@ def find_k_from_bins(
         "physics_loss": float("inf"),
         "status": "not_implemented",
     }
+

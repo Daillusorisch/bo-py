@@ -22,7 +22,7 @@ MUNIT_DEFAULT = MP
 
 
 def apply_normalized_units():
-    """Apply normalized unit system (Muschietti17 convention):
+    """Apply normalized unit system with c=300 and mp/me=900:
     c2 = 300^2, epsilon0 = 1, kB = 1, qe = 1, mp = 1, me = 1/900.
     """
     global C2, EPSILON0, MU0, KB, QE, MP, ME, MUNIT_DEFAULT
