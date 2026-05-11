@@ -3,18 +3,11 @@ import os
 
 import numpy as np
 import pytest
-from bo.config import constants as consts
 from bo.config.constants import reset_to_si
-from bo.config.io import load_config
 from bo.config.normalize import compute_normalization
-from bo.physics.fluid import compute_fluid_params
-from bo.physics.losscone import compute_losscone_params
-from bo.physics.species import compute_species
-from bo.solvers.base import _solve_eigenvalues
-from bo.solvers.em3d import build_em3d_matrix
+from bo.eigensolve import EigenSolveOptions, ScipyEigenSolver
+from bo.public import EM3DModel, ES3DModel, FluidModel, SolverConfig, load_simulation_config
 from bo.solvers.em3d_jax import build_em3d_matrix_jax
-from bo.solvers.es3d import build_es3d_matrix
-from bo.solvers.fluid import build_fluid_matrix
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
 
@@ -66,33 +59,76 @@ def solve_at_point(
     if kx < 1e-30:
         kx = 1e-30
 
-    iem = sim.iem if iem_override is None else iem_override
+    iem = sim.solver.legacy_iem() if iem_override is None else iem_override
 
-    if iem in (1, 2):
-        builder = build_em3d_matrix_jax if backend == "jax" else build_em3d_matrix
-        M, MB = builder(kx, kz, species_data, lc, J=sim.J,
-                        N_default=sim.N, iem=iem,
-                        imethod=sim.imethod)
-    elif iem == 0:
-        if backend != "numpy":
-            raise ValueError("JAX backend is only available for EM3D/Darwin solvers")
-        M, _ = build_es3d_matrix(kx, kz, species_data, lc, J=sim.J,
-                                 N_default=sim.N)
-        MB = None
-    elif iem == 3:
-        if backend != "numpy":
-            raise ValueError("JAX backend is only available for EM3D/Darwin solvers")
-        fluid_data = compute_fluid_params(species_data, sim.gamma0_para,
-                                          sim.gamma0_perp)
-        M, _ = build_fluid_matrix(kx, kz, species_data, fluid_data, sim.B0)
-        MB = None
+    config = sim if hasattr(sim, "solver") else None
+    if config is None:
+        from bo.core.public_models import SimulationConfig
+
+        config = SimulationConfig.from_legacy(sim)
+    if iem != config.solver.legacy_iem() or backend != config.solver.backend:
+        config = _with_solver(config, iem=iem, backend=backend)
+
+    if backend == "jax" and iem in (1, 2):
+        M, MB = build_em3d_matrix_jax(
+            kx,
+            kz,
+            species_data,
+            lc,
+            J=config.solver.j_poles,
+            N_default=config.solver.harmonics,
+            iem=iem,
+            imethod=config.solver.method,
+        )
+        from bo.solvers.base import _solve_eigenvalues
+
+        omega = _solve_eigenvalues(M, MB, config.to_legacy().sp, nw=min(M.shape[0], 100),
+                                   wg=0.0, iem=iem, NN=M.shape[0])
     else:
-        raise ValueError(f"Unknown iem={iem}")
-
-    NN = M.shape[0]
-    omega = _solve_eigenvalues(M, MB, sim.sp, nw=min(NN, 100),
-                               wg=0.0, iem=iem, NN=NN)
+        model = _model_for(config)
+        result = ScipyEigenSolver(EigenSolveOptions(use_sparse=False)).solve(
+            model.build_operator(_wave_vector(kx, kz))
+        )
+        omega = result.omega
     return omega / wn
+
+
+def _with_solver(config, *, iem: int, backend: str):
+    model = {0: "es3d", 1: "em3d", 2: "darwin", 3: "fluid"}[iem]
+    return type(config)(
+        B0=config.B0,
+        species=config.species,
+        solver=SolverConfig(
+            model=model,
+            backend=backend,
+            harmonics=config.solver.harmonics,
+            j_poles=config.solver.j_poles,
+            method=config.solver.method,
+        ),
+        scan=config.scan,
+        output_level=config.output_level,
+        savepath=config.savepath,
+        munit=config.munit,
+        units=config.units,
+        normalization_mode=config.normalization_mode,
+        ion_species_indices=config.ion_species_indices,
+    )
+
+
+def _model_for(config):
+    if config.solver.model in ("em3d", "darwin"):
+        return EM3DModel(config)
+    if config.solver.model == "es3d":
+        return ES3DModel(config)
+    if config.solver.model == "fluid":
+        return FluidModel(config)
+    raise ValueError(f"Unknown model={config.solver.model}")
+
+
+def _wave_vector(kx, kz):
+    from bo.public import WaveVector
+
+    return WaveVector(kx=float(kx), kz=float(kz))
 
 
 def find_best_match(omega_norm, target_wr, target_wi=0.0, use_imag=False):
@@ -273,21 +309,36 @@ def assert_growing_mode_backend_alignment(
 def build_species_lc(config_path, norm_mode="default", ion_indices=None,
                      iem_override=None):
     """Load config, compute species, loss cone. Returns (sim, sd, lc, wn, kn)."""
-    sim = load_config(config_path)
+    config = load_simulation_config(config_path)
     if iem_override is not None:
-        sim.iem = iem_override
-    sd = compute_species(sim.species, sim.B0, sim.munit)
+        config = _with_solver(config, iem=iem_override, backend=config.solver.backend)
+    if norm_mode != config.normalization_mode or ion_indices is not None:
+        config = type(config)(
+            B0=config.B0,
+            species=config.species,
+            solver=config.solver,
+            scan=config.scan,
+            output_level=config.output_level,
+            savepath=config.savepath,
+            munit=config.munit,
+            units=config.units,
+            normalization_mode=norm_mode,
+            ion_species_indices=tuple(ion_indices) if ion_indices is not None else None,
+        )
+    derived = config.to_plasma_state().derive()
+    sd = list(derived.legacy_species)
     norm = compute_normalization(sd, norm_mode, ion_species_indices=ion_indices)
     wn, kn = norm["wn"], norm["kn"]
+    lc = derived.losscone_state.legacy
 
-    alphas = np.array([sp["alphas"] for sp in sd])
-    Deltas = np.array([sp["Deltas"] for sp in sd])
-    Tps = np.array([sp["Tps_SI"] for sp in sd])
-    ms_arr = np.array([sp["ms_SI"] for sp in sd])
-    vdsr = np.array([sp["vdsr_SI"] for sp in sd])
-    wcs_arr = np.array([sp["wcs"] for sp in sd])
-    lc = compute_losscone_params(alphas, Deltas, Tps, ms_arr, vdsr, wcs_arr, consts.KB)
-    Tzs_arr = np.array([sp["Tzs_SI"] for sp in sd])
-    lc["lmdTab"] = Tzs_arr[np.newaxis, :] / lc["Tpsab"]
+    return config, sd, lc, wn, kn
 
-    return sim, sd, lc, wn, kn
+
+def derived_setup_from_config(config_path, norm_mode="default", ion_indices=None):
+    """Load a public config and return derived compatibility arrays for tests."""
+    config, sd, lc, wn, kn = build_species_lc(
+        config_path,
+        norm_mode=norm_mode,
+        ion_indices=ion_indices,
+    )
+    return config, sd, lc, wn, kn

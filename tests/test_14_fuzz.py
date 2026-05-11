@@ -14,9 +14,7 @@ jax.config.update("jax_enable_x64", True)
 from bo.config import constants as consts
 from bo.config.constants import reset_to_si
 from bo.config.normalize import compute_normalization
-from bo.config.params import SimulationParams, SpeciesParams
-from bo.physics.losscone import compute_losscone_params
-from bo.physics.species import compute_species
+from bo.public import SimulationConfig, SolverConfig, Species
 
 # ── helpers ────────────────────────────────────────────────────────────────
 
@@ -31,33 +29,33 @@ def _make_random_config(rng, S=2, magnetized=True):
         T = 10.0 ** rng.uniform(-1, 3)  # 0.1 to 1000 eV
         vdz = rng.normal(0, 0.01)
         vdx = rng.normal(0, 0.01)
-        species.append(SpeciesParams(
-            q=q, m=m, n=n, Tz=T, Tp=T,
-            alpha=1.0, Delta=1.0,
-            vdz=vdz, vdx=vdx, vdy=0.0, vdr=0.0, nu=0.0,
-            magnetized=1 if magnetized else 0,
-        ))
-    return SimulationParams(
-        iem=1, B0=B0, N=2, J=8, sp=0,
-        species=species, munit=consts.MP,
+        species.append(
+            Species(
+                charge_number=q,
+                mass_number=m,
+                density=n,
+                temperature_parallel=T,
+                temperature_perp=T,
+                drift_parallel=vdz,
+                drift_x=vdx,
+                magnetized=magnetized,
+            )
+        )
+    return SimulationConfig(
+        B0=B0,
+        solver=SolverConfig(model="em3d", harmonics=2, j_poles=8),
+        species=tuple(species),
+        munit=consts.MP,
     )
 
 
 def _build_and_eig(sim, kn_factor=1.0):
     """Build EM3D matrix with both backends, return sorted normalized eigenvalues."""
-    sd = compute_species(sim.species, sim.B0, sim.munit)
+    derived = sim.to_plasma_state().derive()
+    sd = list(derived.legacy_species)
     norm = compute_normalization(sd, "default")
     wn, kn = norm["wn"], norm["kn"]
-
-    alphas = np.array([sp["alphas"] for sp in sd])
-    Deltas = np.array([sp["Deltas"] for sp in sd])
-    Tps = np.array([sp["Tps_SI"] for sp in sd])
-    ms_arr = np.array([sp["ms_SI"] for sp in sd])
-    vdsr = np.array([sp["vdsr_SI"] for sp in sd])
-    wcs_arr = np.array([sp["wcs"] for sp in sd])
-    lc = compute_losscone_params(alphas, Deltas, Tps, ms_arr, vdsr, wcs_arr, consts.KB)
-    Tzs_arr = np.array([sp["Tzs_SI"] for sp in sd])
-    lc["lmdTab"] = Tzs_arr[np.newaxis, :] / lc["Tpsab"]
+    lc = derived.losscone_state.legacy
 
     kz = 1.0 * kn * kn_factor
     kx = 0.1 * kz
@@ -66,12 +64,16 @@ def _build_and_eig(sim, kn_factor=1.0):
     from bo.solvers.em3d_jax import diffable_eigvals_dense, make_dense_M_jax
 
     # NumPy sparse — then sort by imag descending
-    M_np, _ = build_em3d_matrix(kx, kz, sd, lc, J=sim.J, N_default=sim.N)
+    M_np, _ = build_em3d_matrix(
+        kx, kz, sd, lc, J=sim.solver.j_poles, N_default=sim.solver.harmonics
+    )
     w_np = np.linalg.eigvals(M_np.toarray()) / wn
     w_np = w_np[np.argsort(-w_np.imag)]
 
     # JAX dense — already sorted; normalize by wn
-    M_jx = make_dense_M_jax(kx, kz, sd, lc, J=sim.J, N_default=sim.N)
+    M_jx = make_dense_M_jax(
+        kx, kz, sd, lc, J=sim.solver.j_poles, N_default=sim.solver.harmonics
+    )
     w_jx = np.array(diffable_eigvals_dense(M_jx)) / wn
 
     return w_np, w_jx, sd, lc, kn
@@ -84,12 +86,13 @@ def _build_and_eig(sim, kn_factor=1.0):
 def test_boundary_kx_zero():
     """kx=0 (pure parallel propagation) must work without singularity."""
     reset_to_si()
-    sim = SimulationParams(
-        iem=1, B0=1e-7, N=1, J=8, sp=0,
-        species=[
-            SpeciesParams(q=1.0, m=1.0, n=1e6, Tz=100, Tp=100),
-            SpeciesParams(q=-1.0, m=0.0005447, n=1e6, Tz=100, Tp=100),
-        ],
+    sim = SimulationConfig(
+        B0=1e-7,
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
+        species=(
+            Species(1.0, 1.0, 1e6, 100, 100),
+            Species(-1.0, 0.0005447, 1e6, 100, 100),
+        ),
         munit=consts.MP,
     )
     w_np, w_jx, _, _, _ = _build_and_eig(sim)
@@ -100,12 +103,13 @@ def test_boundary_kx_zero():
 def test_boundary_cold_plasma():
     """Very cold plasma (T→0) must still produce stable eigenvalues."""
     reset_to_si()
-    sim = SimulationParams(
-        iem=1, B0=1e-6, N=1, J=8, sp=0,
-        species=[
-            SpeciesParams(q=1.0, m=1.0, n=1e7, Tz=1e-6, Tp=1e-6),
-            SpeciesParams(q=-1.0, m=0.0005447, n=1e7, Tz=1e-6, Tp=1e-6),
-        ],
+    sim = SimulationConfig(
+        B0=1e-6,
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
+        species=(
+            Species(1.0, 1.0, 1e7, 1e-6, 1e-6),
+            Species(-1.0, 0.0005447, 1e7, 1e-6, 1e-6),
+        ),
         munit=consts.MP,
     )
     w_np, w_jx, _, _, _ = _build_and_eig(sim)
@@ -116,12 +120,13 @@ def test_boundary_cold_plasma():
 def test_boundary_hot_plasma():
     """Hot plasma (large T) must still produce stable eigenvalues."""
     reset_to_si()
-    sim = SimulationParams(
-        iem=1, B0=1e-7, N=2, J=8, sp=0,
-        species=[
-            SpeciesParams(q=1.0, m=1.0, n=1e6, Tz=1e6, Tp=1e6),
-            SpeciesParams(q=-1.0, m=0.0005447, n=1e6, Tz=1e5, Tp=1e5),
-        ],
+    sim = SimulationConfig(
+        B0=1e-7,
+        solver=SolverConfig(model="em3d", harmonics=2, j_poles=8),
+        species=(
+            Species(1.0, 1.0, 1e6, 1e6, 1e6),
+            Species(-1.0, 0.0005447, 1e6, 1e5, 1e5),
+        ),
         munit=consts.MP,
     )
     w_np, w_jx, _, _, _ = _build_and_eig(sim)
@@ -132,11 +137,10 @@ def test_boundary_hot_plasma():
 def test_boundary_b0_zero():
     """B0=0 (unmagnetized) must work."""
     reset_to_si()
-    sim = SimulationParams(
-        iem=1, B0=0.0, N=1, J=8, sp=0,
-        species=[
-            SpeciesParams(q=-1.0, m=0.0005447, n=1e7, Tz=100, Tp=100),
-        ],
+    sim = SimulationConfig(
+        B0=0.0,
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
+        species=(Species(-1.0, 0.0005447, 1e7, 100, 100),),
         munit=consts.MP,
     )
     w_np, w_jx, _, _, _ = _build_and_eig(sim)
@@ -149,28 +153,21 @@ def test_boundary_b0_zero():
 def test_jpole_convergence():
     """Eigenvalues must converge as J increases (J=4 → J=8 → J=12)."""
     reset_to_si()
-    sim = SimulationParams(
-        iem=1, B0=1e-7, N=2, sp=0,
-        species=[
-            SpeciesParams(q=1.0, m=1.0, n=1e6, Tz=100, Tp=100),
-            SpeciesParams(q=-1.0, m=0.0005447, n=1e6, Tz=10, Tp=100),
-        ],
+    sim = SimulationConfig(
+        B0=1e-7,
+        solver=SolverConfig(model="em3d", harmonics=2, j_poles=8),
+        species=(
+            Species(1.0, 1.0, 1e6, 100, 100),
+            Species(-1.0, 0.0005447, 1e6, 10, 100),
+        ),
         munit=consts.MP,
     )
 
-    sd = compute_species(sim.species, sim.B0, sim.munit)
+    derived = sim.to_plasma_state().derive()
+    sd = list(derived.legacy_species)
     norm = compute_normalization(sd, "default")
     wn, kn = norm["wn"], norm["kn"]
-
-    alphas = np.array([sp["alphas"] for sp in sd])
-    Deltas = np.array([sp["Deltas"] for sp in sd])
-    Tps = np.array([sp["Tps_SI"] for sp in sd])
-    ms_arr = np.array([sp["ms_SI"] for sp in sd])
-    vdsr = np.array([sp["vdsr_SI"] for sp in sd])
-    wcs_arr = np.array([sp["wcs"] for sp in sd])
-    lc = compute_losscone_params(alphas, Deltas, Tps, ms_arr, vdsr, wcs_arr, consts.KB)
-    Tzs_arr = np.array([sp["Tzs_SI"] for sp in sd])
-    lc["lmdTab"] = Tzs_arr[np.newaxis, :] / lc["Tpsab"]
+    lc = derived.losscone_state.legacy
 
     kz = 1.0 * kn
     kx = 0.3 * kz

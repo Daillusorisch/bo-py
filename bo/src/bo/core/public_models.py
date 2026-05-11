@@ -15,6 +15,13 @@ def _default_units():
     return UnitSystem.si()
 
 
+def _current_units():
+    """Capture currently active legacy constants as a unit-system value object."""
+    from bo.core.units import UnitSystem
+
+    return UnitSystem.from_current_globals()
+
+
 @dataclass(frozen=True)
 class Species:
     """Public species configuration.
@@ -334,7 +341,7 @@ class SimulationConfig:
             output_level=params.iout,
             savepath=params.savepath,
             munit=params.munit,
-            units=_default_units(),
+            units=_current_units(),
             normalization_mode=params.norm_mode,
             ion_species_indices=tuple(params.ion_species_indices)
             if params.ion_species_indices is not None

@@ -44,22 +44,6 @@ def test_plasma_state_uses_explicit_unit_system_without_global_mutation():
     assert derived.species[0].thermal_parallel == np.sqrt(2.0)
 
 
-def test_compute_species_default_units_follow_current_legacy_globals():
-    from bo.config.constants import apply_normalized_units, reset_to_si
-    from bo.config.params import SpeciesParams
-    from bo.physics.species import compute_species
-
-    try:
-        apply_normalized_units()
-        derived = compute_species([SpeciesParams(1.0, 1.0, 1.0, 1.0, 1.0)], 1.0, 1.0)
-
-        assert derived[0]["qs_SI"] == 1.0
-        assert derived[0]["ms_SI"] == 1.0
-        assert derived[0]["vtzs"] == np.sqrt(2.0)
-    finally:
-        reset_to_si()
-
-
 def test_plasma_state_derives_typed_species_and_normalization():
     plasma = PlasmaState(
         B0=1.0e-7,

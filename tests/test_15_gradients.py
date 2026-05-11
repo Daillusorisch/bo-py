@@ -1,34 +1,21 @@
 """Gradient tests using eigenvalue tracking (stop_gradient for index selection)."""
 import jax
 import jax.numpy as jnp
-import numpy as np
 import pytest
 
 jax.config.update("jax_enable_x64", True)
 
-from bo.config import constants as consts
 from bo.config.constants import reset_to_si
-from bo.config.io import load_config
-from bo.physics.losscone import compute_losscone_params
-from bo.physics.species import compute_species
+from conftest import derived_setup_from_config
 
 
 @pytest.fixture
 def setup_es1d():
     reset_to_si()
-    sim = load_config("examples/es1d_beam/parameters.toml")
-    sd = compute_species(sim.species, sim.B0, sim.munit)
-    alphas = np.array([sp["alphas"] for sp in sd])
-    Deltas = np.array([sp["Deltas"] for sp in sd])
-    Tps = np.array([sp["Tps_SI"] for sp in sd])
-    ms_arr = np.array([sp["ms_SI"] for sp in sd])
-    vdsr = np.array([sp["vdsr_SI"] for sp in sd])
-    wcs_arr = np.array([sp["wcs"] for sp in sd])
-    lc = compute_losscone_params(alphas, Deltas, Tps, ms_arr, vdsr, wcs_arr, consts.KB)
-    Tzs_arr = np.array([sp["Tzs_SI"] for sp in sd])
-    lc["lmdTab"] = Tzs_arr[np.newaxis, :] / lc["Tpsab"]
-    lds = np.array([sp["lambdaD"] for sp in sd])
-    kn = np.sqrt(np.sum(1.0 / lds**2))
+    _, sd, lc, _, kn = derived_setup_from_config(
+        "examples/es1d_beam/parameters.toml",
+        "total_wp",
+    )
     return sd, lc, kn
 
 

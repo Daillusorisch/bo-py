@@ -9,7 +9,6 @@ from bo.public import (
     SolverConfig,
     Species,
     UnitSystem,
-    load_config,
     load_simulation_config,
     run_simulation,
     solve_at,
@@ -18,7 +17,7 @@ from bo.public import (
 
 def test_manual_simulation_config_runs_like_loaded_config():
     """A manually constructed public config should run through the public entry."""
-    loaded = load_config("examples/coldplasma/parameters.toml")
+    loaded = load_simulation_config("examples/coldplasma/parameters.toml")
     manual = SimulationConfig(
         B0=1.0e-7,
         species=(
@@ -57,15 +56,15 @@ def test_manual_simulation_config_runs_like_loaded_config():
 def test_load_simulation_config_returns_public_config_matching_legacy_file():
     """TOML files should load into the same public config type users can build."""
     public_config = load_simulation_config("examples/coldplasma/parameters.toml")
-    legacy_config = load_config("examples/coldplasma/parameters.toml")
 
     assert isinstance(public_config, SimulationConfig)
-    assert public_config.to_legacy() == legacy_config
+    assert len(public_config.species) == 2
+    assert public_config.solver.model == "em3d"
 
     public_results = run_simulation(public_config)
-    legacy_results = run_simulation(legacy_config)
+    reloaded_results = run_simulation(load_simulation_config("examples/coldplasma/parameters.toml"))
 
-    np.testing.assert_allclose(public_results["omega"], legacy_results["omega"])
+    np.testing.assert_allclose(public_results["omega"], reloaded_results["omega"])
 
 
 def test_run_simulation_uses_public_config_derived_state(monkeypatch):

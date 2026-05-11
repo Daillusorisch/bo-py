@@ -3,9 +3,7 @@ import numpy as np
 import pytest
 from bo.config import constants as consts
 from bo.config.constants import reset_to_si
-from bo.config.io import load_config
-from bo.physics.losscone import compute_losscone_params
-from bo.physics.species import compute_species
+from conftest import derived_setup_from_config
 
 jax = pytest.importorskip("jax")
 jax.config.update("jax_enable_x64", True)
@@ -14,17 +12,7 @@ jax.config.update("jax_enable_x64", True)
 @pytest.fixture
 def coldplasma_setup():
     reset_to_si()
-    sim = load_config("examples/coldplasma/parameters.toml")
-    sd = compute_species(sim.species, sim.B0, sim.munit)
-    alphas = np.array([sp["alphas"] for sp in sd])
-    Deltas = np.array([sp["Deltas"] for sp in sd])
-    Tps = np.array([sp["Tps_SI"] for sp in sd])
-    ms_arr = np.array([sp["ms_SI"] for sp in sd])
-    vdsr = np.array([sp["vdsr_SI"] for sp in sd])
-    wcs_arr = np.array([sp["wcs"] for sp in sd])
-    lc = compute_losscone_params(alphas, Deltas, Tps, ms_arr, vdsr, wcs_arr, consts.KB)
-    Tzs_arr = np.array([sp["Tzs_SI"] for sp in sd])
-    lc["lmdTab"] = Tzs_arr[np.newaxis, :] / lc["Tpsab"]
+    _, sd, lc, _, _ = derived_setup_from_config("examples/coldplasma/parameters.toml")
     kn = sd[0]["wps"] / np.sqrt(consts.C2)
     return sd, lc, kn
 

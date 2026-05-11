@@ -3,29 +3,15 @@
 from __future__ import annotations
 
 import numpy as np
-from bo.config import constants as consts
 from bo.config.constants import reset_to_si
-from bo.config.io import load_config
-from bo.physics.losscone import compute_losscone_params
-from bo.physics.species import compute_species
+from conftest import derived_setup_from_config
 
 
 def _build_es1d_setup():
     reset_to_si()
-    sim = load_config("examples/es1d_beam/parameters.toml")
-    species_data = compute_species(sim.species, sim.B0, sim.munit)
-    losscone_data = compute_losscone_params(
-        np.array([sp["alphas"] for sp in species_data]),
-        np.array([sp["Deltas"] for sp in species_data]),
-        np.array([sp["Tps_SI"] for sp in species_data]),
-        np.array([sp["ms_SI"] for sp in species_data]),
-        np.array([sp["vdsr_SI"] for sp in species_data]),
-        np.array([sp["wcs"] for sp in species_data]),
-        consts.KB,
-    )
-    losscone_data["lmdTab"] = (
-        np.array([sp["Tzs_SI"] for sp in species_data])[np.newaxis, :]
-        / losscone_data["Tpsab"]
+    _, species_data, losscone_data, _, _ = derived_setup_from_config(
+        "examples/es1d_beam/parameters.toml",
+        "total_wp",
     )
     kn = np.sqrt(np.sum(1.0 / np.array([sp["lambdaD"] for sp in species_data]) ** 2))
     return species_data, losscone_data, kn
@@ -42,9 +28,10 @@ def test_run_simulation_public_entry_returns_results():
 
 
 def test_run_simulation_accepts_loaded_config_object():
+    from bo.public import load_simulation_config
     from bo.simulation import run_simulation
 
-    sim = load_config("examples/coldplasma/parameters.toml")
+    sim = load_simulation_config("examples/coldplasma/parameters.toml")
     results = run_simulation(sim)
 
     assert "omega" in results
@@ -52,13 +39,12 @@ def test_run_simulation_accepts_loaded_config_object():
 
 
 def test_public_module_exposes_needed_functions():
-    from bo.public import load_config as public_load_config
-    from bo.public import run_simulation
+    from bo.public import load_simulation_config, run_simulation
 
-    sim = public_load_config("examples/coldplasma/parameters.toml")
+    sim = load_simulation_config("examples/coldplasma/parameters.toml")
     results = run_simulation(sim)
 
-    assert sim.S > 0
+    assert len(sim.species) > 0
     assert results["omega"].size > 0
 
 
