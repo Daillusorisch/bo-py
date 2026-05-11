@@ -17,14 +17,13 @@ Performance optimizations (no physics changes):
   3. CSR sparse matrix → fast Arnoldi iteration (only k × matrix-vector products)
 """
 
+from dataclasses import replace
+
 import numpy as np
 import scipy.sparse.linalg
 from bo.config import constants as consts
 from bo.config.constants import reset_to_si
-from bo.config.params import SpeciesParams
 from bo.core.public_models import ScanConfig, SimulationConfig, SolverConfig, Species
-from bo.physics.losscone import compute_losscone_params
-from bo.physics.species import compute_species
 from numpy import sqrt
 
 QE = consts.QE
@@ -32,7 +31,6 @@ ME = consts.ME
 MP = consts.MP
 C = sqrt(consts.C2)
 EPS0 = consts.EPSILON0
-KB = consts.KB
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -85,10 +83,9 @@ def build_table1_config(
     Reference:
         Jin et al. 2024 ApJ 975, 159, Table 1.
     """
-    legacy_species = _build_table1_species_params(enforce_neutrality)
     return SimulationConfig(
         B0=B0_T,
-        species=tuple(Species.from_legacy(sp) for sp in legacy_species),
+        species=_build_table1_species(enforce_neutrality),
         solver=SolverConfig(model="em3d", backend=backend, harmonics=3, j_poles=8, method=1),
         scan=ScanConfig(
             parameter_a=1,
@@ -101,11 +98,11 @@ def build_table1_config(
     )
 
 
-def _build_table1_species_params(enforce_neutrality: bool = False) -> list[SpeciesParams]:
-    """Build legacy species input rows from Jin 2024 Table 1."""
+def _build_table1_species(enforce_neutrality: bool = False) -> tuple[Species, ...]:
+    """Build public species input rows from Jin 2024 Table 1."""
     species_list = []
 
-    # H+ (4 components) — each as separate SpeciesParams
+    # H+ (4 components) — each as separate Species
     _hp = [
         (0.60,  20.0,   20.0,   458.0,   93.0),
         (1.50,  10.1,   10.0,   0.0175,  -2.38),
@@ -113,11 +110,14 @@ def _build_table1_species_params(enforce_neutrality: bool = False) -> list[Speci
         (0.346, 999.0,  895.0,  0.376,   -55.7),
     ]
     for n_cm3, vtp, vt, vdp, vd in _hp:
-        species_list.append(SpeciesParams(
-            q=1.0, m=1.0, n=_n_si(n_cm3),
-            Tz=_vt_to_T(vt*1e3, MP), Tp=_vt_to_T(vtp*1e3, MP),
-            vdz=_vdc(vd), vdr=_vdc(vdp),
-            alpha=1.0, Delta=1.0, nu=0.0, magnetized=1,
+        species_list.append(Species(
+            charge_number=1.0,
+            mass_number=1.0,
+            density=_n_si(n_cm3),
+            temperature_parallel=_vt_to_T(vt * 1e3, MP),
+            temperature_perp=_vt_to_T(vtp * 1e3, MP),
+            drift_parallel=_vdc(vd),
+            ring_drift=_vdc(vdp),
         ))
 
     # e- (5 components)
@@ -130,24 +130,30 @@ def _build_table1_species_params(enforce_neutrality: bool = False) -> list[Speci
         (0.0043,9970.0, 4857.0, 18953.0, 16026.0),
     ]
     for n_cm3, vtp, vt, vdp, vd in _el:
-        species_list.append(SpeciesParams(
-            q=-1.0, m=_me_ratio, n=_n_si(n_cm3),
-            Tz=_vt_to_T(vt*1e3, ME), Tp=_vt_to_T(vtp*1e3, ME),
-            vdz=_vdc(vd), vdr=_vdc(vdp),
-            alpha=1.0, Delta=1.0,             nu=0.0, magnetized=1,
+        species_list.append(Species(
+            charge_number=-1.0,
+            mass_number=_me_ratio,
+            density=_n_si(n_cm3),
+            temperature_parallel=_vt_to_T(vt * 1e3, ME),
+            temperature_perp=_vt_to_T(vtp * 1e3, ME),
+            drift_parallel=_vdc(vd),
+            ring_drift=_vdc(vdp),
         ))
 
     # Enforce charge neutrality: scale electron densities
     if enforce_neutrality:
-        n_hp = sum(sp.n for sp in species_list if sp.q > 0)
-        n_el = sum(sp.n for sp in species_list if sp.q < 0)
+        n_hp = sum(sp.density for sp in species_list if sp.charge_number > 0)
+        n_el = sum(sp.density for sp in species_list if sp.charge_number < 0)
         if abs(n_hp - n_el) > 1e-10 * n_hp:
             scale = n_hp / n_el if n_el > 0 else 1.0
-            for sp in species_list:
-                if sp.q < 0:
-                    sp.n *= scale
+            species_list = [
+                replace(sp, density=sp.density * scale)
+                if sp.charge_number < 0
+                else sp
+                for sp in species_list
+            ]
 
-    return species_list
+    return tuple(species_list)
 
 
 def build_table1_species(B0_T: float, enforce_neutrality: bool = False) -> tuple[list, dict, float, float]:
@@ -160,21 +166,10 @@ def build_table1_species(B0_T: float, enforce_neutrality: bool = False) -> tuple
     electron charge equals total proton charge (paper's multi-component
     fits don't guarantee charge neutrality).
     """
-    munit = MP
-    species_list = _build_table1_species_params(enforce_neutrality)
-
-    sd = compute_species(species_list, B0_T, munit)
-
-    # Loss-cone params (all no-loss-cone since alpha=1, Delta=1)
-    a = np.array([s["alphas"] for s in sd])
-    D = np.array([s["Deltas"] for s in sd])
-    Tp = np.array([s["Tps_SI"] for s in sd])
-    ms = np.array([s["ms_SI"] for s in sd])
-    vr = np.array([s["vdsr_SI"] for s in sd])
-    wc = np.array([s["wcs"] for s in sd])
-    lc = compute_losscone_params(a, D, Tp, ms, vr, wc, KB)
-    Tz = np.array([s["Tzs_SI"] for s in sd])
-    lc["lmdTab"] = Tz[np.newaxis, :] / lc["Tpsab"]
+    config = build_table1_config(B0_T, enforce_neutrality=enforce_neutrality)
+    derived = config.to_plasma_state().derive()
+    sd = list(derived.legacy_species)
+    lc = derived.losscone_state.legacy
 
     # Normalization: paper uses ω_cp (proton gyrofreq) and k_n = ω_pi / c₀
     hp_w = [s["wcs"] for s in sd if s["qs"] > 0]

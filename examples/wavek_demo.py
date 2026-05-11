@@ -16,11 +16,8 @@ This demo:
 """
 
 import numpy as np
-from bo.config import constants as consts
 from bo.config.constants import reset_to_si
-from bo.config.io import load_config
-from bo.physics.losscone import compute_losscone_params
-from bo.physics.species import compute_species
+from bo.public import load_simulation_config
 
 
 def main():
@@ -30,17 +27,10 @@ def main():
     print("=" * 60)
 
     reset_to_si()
-    sim = load_config("examples/es1d_beam/parameters.toml")
-    sd = compute_species(sim.species, sim.B0, sim.munit)
-    alphas = np.array([sp["alphas"] for sp in sd])
-    Deltas = np.array([sp["Deltas"] for sp in sd])
-    Tps = np.array([sp["Tps_SI"] for sp in sd])
-    ms_arr = np.array([sp["ms_SI"] for sp in sd])
-    vdsr = np.array([sp["vdsr_SI"] for sp in sd])
-    wcs_arr = np.array([sp["wcs"] for sp in sd])
-    lc = compute_losscone_params(alphas, Deltas, Tps, ms_arr, vdsr, wcs_arr, consts.KB)
-    Tzs_arr = np.array([sp["Tzs_SI"] for sp in sd])
-    lc["lmdTab"] = Tzs_arr[np.newaxis, :] / lc["Tpsab"]
+    config = load_simulation_config("examples/es1d_beam/parameters.toml")
+    derived = config.to_plasma_state().derive()
+    sd = list(derived.legacy_species)
+    lc = derived.losscone_state.legacy
     lds = np.array([sp["lambdaD"] for sp in sd])
     kn = np.sqrt(np.sum(1.0 / lds**2))
 
@@ -48,7 +38,7 @@ def main():
         print(f"  Species {i}: n={sp['ns']:.2e}/m3, "
               f"T∥={sp['Tzs']:.1f}eV, T⊥={sp['Tps']:.1f}eV, "
               f"v_d/c={sp['vdsz']:.4f}")
-    print(f"  B0 = {sim.B0:.2e} T")
+    print(f"  B0 = {config.B0:.2e} T")
 
     # ── Step 2: Forward compute the reference (k, omega) ───────────────
     print("\n" + "=" * 60)

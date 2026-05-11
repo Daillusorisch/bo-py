@@ -39,6 +39,7 @@ def test_run_simulation_accepts_loaded_config_object():
 
 
 def test_public_module_exposes_needed_functions():
+    import bo.public as public
     from bo.public import load_simulation_config, run_simulation
 
     sim = load_simulation_config("examples/coldplasma/parameters.toml")
@@ -46,6 +47,24 @@ def test_public_module_exposes_needed_functions():
 
     assert len(sim.species) > 0
     assert results["omega"].size > 0
+    assert not hasattr(public, "load_config")
+    assert not hasattr(public, "SimulationParams")
+    assert not hasattr(public, "SpeciesParams")
+
+
+def test_load_simulation_config_does_not_use_legacy_config_conversion(monkeypatch):
+    from bo.core.public_models import SimulationConfig
+    from bo.public import load_simulation_config
+
+    def fail_from_legacy(_params):
+        raise AssertionError("load_simulation_config should build SimulationConfig directly")
+
+    monkeypatch.setattr(SimulationConfig, "from_legacy", fail_from_legacy)
+
+    sim = load_simulation_config("examples/coldplasma/parameters.toml")
+
+    assert isinstance(sim, SimulationConfig)
+    assert len(sim.species) == 2
 
 
 def test_wavek_parallel_coordinates_match_bo_parallel_root():

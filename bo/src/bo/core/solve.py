@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-from bo.config.normalize import compute_normalization
 from bo.config.params import SimulationParams
-from bo.core.plasma import compute_losscone_state
 from bo.core.public_models import SimulationConfig
 from bo.physics.fluid import compute_fluid_params
-from bo.physics.species import compute_species
 from bo.solvers.base import _solve_eigenvalues
 from bo.solvers.em3d import build_em3d_matrix
 from bo.solvers.es3d import build_es3d_matrix
 from bo.solvers.fluid import build_fluid_matrix
 
 
-def solve_at(config: SimulationParams | SimulationConfig, *, kx: float, kz: float) -> dict:
+def solve_at(config: SimulationConfig, *, kx: float, kz: float) -> dict:
     """Solve one BO dispersion matrix at a concrete wave vector.
 
     Role:
@@ -32,31 +29,22 @@ def solve_at(config: SimulationParams | SimulationConfig, *, kx: float, kz: floa
         Returned ``omega`` values are in angular-frequency units of that system.
 
     Branch assumptions:
-        Public ``SimulationConfig`` is converted to legacy ``SimulationParams``
-        before solving. JAX dense solving is not used by this compatibility
-        helper yet.
+        The public ``SimulationConfig`` provides the typed plasma derivation.
+        A legacy scan config is still produced internally because the verified
+        matrix builders have not been replaced yet. JAX dense solving is not
+        used by this compatibility helper.
 
     Reference:
         Current ``bo.simulation.run_simulation`` setup and ``bo.solvers.base``.
     """
-    if isinstance(config, SimulationConfig):
-        sim = config.to_legacy()
-        derived = config.to_plasma_state().derive()
-        species_data = list(derived.legacy_species)
-        lcone_data = derived.losscone_state.legacy
-        norm = {
-            "wn": derived.normalization.frequency,
-            "kn": derived.normalization.wavenumber,
-        }
-    else:
-        sim = config
-        species_data = compute_species(sim.species, sim.B0, sim.munit)
-        norm = compute_normalization(
-            species_data,
-            sim.norm_mode,
-            ion_species_indices=sim.ion_species_indices,
-        )
-        lcone_data = _compute_losscone_data(species_data)
+    sim = config.to_legacy()
+    derived = config.to_plasma_state().derive()
+    species_data = list(derived.legacy_species)
+    lcone_data = derived.losscone_state.legacy
+    norm = {
+        "wn": derived.normalization.frequency,
+        "kn": derived.normalization.wavenumber,
+    }
     matrix, mass_matrix = _build_matrix(sim, species_data, lcone_data, kx, kz)
     nn = matrix.shape[0]
     nw = nn if sim.sp == 0 else min(nn, 10)
@@ -77,11 +65,6 @@ def solve_at(config: SimulationParams | SimulationConfig, *, kx: float, kz: floa
         "kx": kx,
         "kz": kz,
     }
-
-
-def _compute_losscone_data(species_data: list[dict]) -> dict:
-    """Compute loss-cone data in the same form used by the legacy solvers."""
-    return compute_losscone_state(species_data).legacy
 
 
 def _build_matrix(

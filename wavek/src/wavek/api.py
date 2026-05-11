@@ -86,8 +86,10 @@ def find_k(
 
     Args:
         omega_obs: Observed angular frequency (rad/s). Single value or list.
-        species_data: Species parameters (from bo.physics.species.compute_species).
-        lcone_data: Loss-cone parameters (from bo.physics.losscone.compute_losscone_params).
+        species_data: Derived species dictionaries. Prefer obtaining these
+            from ``SimulationConfig.to_plasma_state().derive().legacy_species``.
+        lcone_data: Derived loss-cone arrays. Prefer obtaining these from
+            ``SimulationConfig.to_plasma_state().derive().losscone_state``.
         n_k: Number of |k| grid points.
         n_theta: Number of theta grid points.
         k_range: Pre-computed k range dict, or None for auto-derivation.

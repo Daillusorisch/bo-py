@@ -9,13 +9,9 @@ import time
 
 import numpy as np
 
-from bo.config.io import load_config
-from bo.config.normalize import compute_normalization
-from bo.config.params import SimulationParams
-from bo.core.plasma import compute_losscone_state
+from bo.config.io import load_simulation_config
 from bo.core.public_models import SimulationConfig
 from bo.physics.fluid import compute_fluid_params
-from bo.physics.species import compute_species
 from bo.post.plot import plot_all
 from bo.solvers.base import build_scan_grid, sweep_parameters
 from bo.solvers.em3d import build_em3d_matrix
@@ -23,12 +19,12 @@ from bo.solvers.es3d import build_es3d_matrix
 from bo.solvers.fluid import build_fluid_matrix
 
 
-def run_simulation(config: str | SimulationParams | SimulationConfig) -> dict:
+def run_simulation(config: str | SimulationConfig) -> dict:
     """Run a complete BO simulation from a TOML configuration file.
 
     Args:
-        config: Path to a TOML configuration file, a legacy ``SimulationParams``
-            object, or a public ``SimulationConfig`` object.
+        config: Path to a TOML configuration file or a public
+            ``SimulationConfig`` object.
 
     Returns:
         dict with all simulation results (omega, k, theta, polarization, etc.).
@@ -38,33 +34,17 @@ def run_simulation(config: str | SimulationParams | SimulationConfig) -> dict:
     print(f"Config: {config}")
 
     # --- Load configuration ---
-    if isinstance(config, SimulationConfig):
-        sim = config.to_legacy()
-        derived = config.to_plasma_state().derive()
-        species_data = list(derived.legacy_species)
-        norm = {
-            "wn": derived.normalization.frequency,
-            "kn": derived.normalization.wavenumber,
-        }
-        lcone_data = derived.losscone_state.legacy
-    elif isinstance(config, SimulationParams):
-        sim = config
-        species_data = compute_species(sim.species, sim.B0, sim.munit)
-        norm = compute_normalization(
-            species_data,
-            sim.norm_mode,
-            ion_species_indices=sim.ion_species_indices,
-        )
-        lcone_data = compute_losscone_state(species_data).legacy
-    else:
-        sim = load_config(config)
-        species_data = compute_species(sim.species, sim.B0, sim.munit)
-        norm = compute_normalization(
-            species_data,
-            sim.norm_mode,
-            ion_species_indices=sim.ion_species_indices,
-        )
-        lcone_data = compute_losscone_state(species_data).legacy
+    if not isinstance(config, SimulationConfig):
+        config = load_simulation_config(config)
+
+    sim = config.to_legacy()
+    derived = config.to_plasma_state().derive()
+    species_data = list(derived.legacy_species)
+    norm = {
+        "wn": derived.normalization.frequency,
+        "kn": derived.normalization.wavenumber,
+    }
+    lcone_data = derived.losscone_state.legacy
 
     S = len(species_data)
     wn = norm["wn"]

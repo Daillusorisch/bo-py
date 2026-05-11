@@ -1,12 +1,6 @@
-"""Public BO entry functions.
+"""Public BO entry functions and data models."""
 
-This module intentionally exposes only the functions users should need for the
-current compatibility layer. It is a thin facade over the existing
-configuration loader and simulation runner while the internals are refactored.
-"""
-
-from bo.config.io import load_config, load_simulation_config
-from bo.config.params import SimulationParams, SpeciesParams
+from bo.config.io import load_simulation_config
 from bo.core.plasma import DerivedPlasma, DerivedSpecies, LossConeState, Normalization, PlasmaState
 from bo.core.public_models import ScanConfig, SimulationConfig, SolverConfig, Species
 from bo.core.solve import solve_at
@@ -37,13 +31,10 @@ __all__ = [
     "ScanResult",
     "ScipyEigenSolver",
     "SimulationConfig",
-    "SimulationParams",
     "SolverConfig",
     "Species",
-    "SpeciesParams",
     "UnitSystem",
     "WaveVector",
-    "load_config",
     "load_simulation_config",
     "run_simulation",
     "solve_at",
