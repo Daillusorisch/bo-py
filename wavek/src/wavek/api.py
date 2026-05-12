@@ -1,31 +1,17 @@
-﻿"""Public functions for wave-vector inversion.
+"""Public functions for wave-vector inversion."""
 
-Layer 1: find_k receives observed omega and derived species/loss-cone arrays.
-Layer 2: find_k_for_observation receives a BO public SimulationConfig.
-Layer 3: find_k_from_bins reserves a public entry for joint VDF/k fitting.
+from __future__ import annotations
 
-"""
-
-from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from bo.core.public_models import SimulationConfig
 from bo.core.runtime import runtime_config
 
 from wavek.classify import classify_all
 from wavek.core import scan_grid
 from wavek.grid import compute_k_range
-from wavek.refine import refine_all
-
-
-@dataclass(frozen=True)
-class WaveObservation:
-    """Observed wave frequency and plasma model for k inversion."""
-
-    omega: complex
-    plasma: SimulationConfig
-    polarization: dict[str, float] | None = None
+from wavek.models.observation import WaveObservation
+from wavek.refine import RootSolution, refine_all
 
 
 def find_k_for_observation(
@@ -35,32 +21,28 @@ def find_k_for_observation(
     """Find candidate k vectors from a public BO plasma configuration.
 
     Role:
-        Lets WaveK depend on BO's public config object instead of requiring
-        callers to manually compute legacy species/loss-cone dictionaries.
+        Lets WaveK depend on BO's public config object and typed derived plasma
+        state instead of current solver field maps.
 
     Formula:
-        Converts ``SimulationConfig`` to current BO derived species and
-        loss-cone data, then delegates to existing ``find_k``.
+        Converts ``SimulationConfig`` to ``DerivedPlasma`` once, then scans
+        k-space by minimizing |omega_model(k) - omega_observed|^2.
 
     Units:
         ``observation.omega`` is an angular frequency in the active BO unit
         system. The plasma config uses BO public-model units.
 
     Branch assumptions:
-        The WaveK grid/refine pipeline still consumes derived compatibility
-        arrays, while BO public objects own their construction.
+        EM3D dense JAX is the current differentiable forward model.
 
     Reference:
-        WaveK migration plan from direct BO internals to BO public functions.
+        WaveK public architecture: observation object -> candidate k vectors.
     """
     sim = runtime_config(observation.plasma)
     derived = observation.plasma.to_plasma_state().derive()
-    species_data = list(derived.legacy_species)
-    lcone_data = derived.losscone_state.legacy
     return find_k(
         observation.omega,
-        species_data,
-        lcone_data,
+        derived,
         J=sim.j_poles,
         N_default=sim.harmonics,
         iem=sim.model_id,
@@ -69,12 +51,12 @@ def find_k_for_observation(
 
 
 def find_k(
-    omega_obs: float | complex | list[float] | list[complex],
-    species_data: list[dict],
-    lcone_data: dict,
+    omega_obs: float | complex | list[float] | list[complex] | WaveObservation,
+    plasma=None,
     *,
     n_k: int = 25,
     n_theta: int = 25,
+    grid_shape: tuple[int, int] | None = None,
     k_range: dict | None = None,
     theta_range: tuple[float, float] = (1e-6, 179.999),
     refine: bool = False,
@@ -86,11 +68,10 @@ def find_k(
     """Find candidate wave vectors k for observed frequency omega.
 
     Args:
-        omega_obs: Observed angular frequency (rad/s). Single value or list.
-        species_data: Derived species dictionaries. Prefer obtaining these
-            from ``SimulationConfig.to_plasma_state().derive().legacy_species``.
-        lcone_data: Derived loss-cone arrays. Prefer obtaining these from
-            ``SimulationConfig.to_plasma_state().derive().losscone_state``.
+        omega_obs: Observed angular frequency. Single value, list, or a
+            ``WaveObservation``.
+        plasma: Typed ``DerivedPlasma``. Public callers usually pass a
+            ``WaveObservation`` instead.
         n_k: Number of |k| grid points.
         n_theta: Number of theta grid points.
         k_range: Pre-computed k range dict, or None for auto-derivation.
@@ -99,7 +80,7 @@ def find_k(
         do_classify: Enable branch classification via polarization.
         J: J-pole order for the dispersion solver.
         N_default: Number of gyro-harmonics.
-        iem: EM solver mode (1=full, 2=Darwin, 3=fluid).
+        iem: EM solver mode (1=full, 2=Darwin).
 
     Returns:
         List of solution dicts with keys:
@@ -108,6 +89,23 @@ def find_k(
             branch, ellipticity, handedness_sign,
             seed_k_par, seed_k_perp, seed_score
     """
+    if isinstance(omega_obs, WaveObservation):
+        if grid_shape is not None:
+            n_k, n_theta = grid_shape
+        return find_k_for_observation(
+            omega_obs,
+            n_k=n_k,
+            n_theta=n_theta,
+            k_range=k_range,
+            theta_range=theta_range,
+            refine=refine,
+            do_classify=do_classify,
+        )
+    if plasma is None:
+        raise TypeError("find_k requires a WaveObservation or a DerivedPlasma")
+    if grid_shape is not None:
+        n_k, n_theta = grid_shape
+
     if isinstance(omega_obs, (float, int, complex)):
         omega_list = [complex(omega_obs)]
     else:
@@ -116,59 +114,72 @@ def find_k(
     all_solutions = []
 
     if k_range is None:
-        k_range = compute_k_range(species_data, abs(omega_list[0]))
+        k_range = compute_k_range(plasma, abs(omega_list[0]))
 
     for w_obs in omega_list:
-        ks, thetas, scores, seeds = scan_grid(
-            w_obs, species_data, lcone_data,
-            n_k=n_k, n_theta=n_theta,
-            k_range=k_range, theta_range=theta_range,
-            J=J, N_default=N_default, iem=iem,
+        _ks, _thetas, _scores, seeds = scan_grid(
+            w_obs,
+            plasma,
+            n_k=n_k,
+            n_theta=n_theta,
+            k_range=k_range,
+            theta_range=theta_range,
+            J=J,
+            N_default=N_default,
+            iem=iem,
         )
 
         if refine and seeds:
             solutions = refine_all(
-                seeds, w_obs, species_data, lcone_data,
-                J=J, N_default=N_default, iem=iem,
+                seeds,
+                w_obs,
+                plasma,
+                J=J,
+                N_default=N_default,
+                iem=iem,
             )
         else:
-            from wavek.refine import RootSolution
-            solutions = []
-            for idx, seed in enumerate(seeds):
-                solutions.append(RootSolution(
-                    k_par=seed.k_par, k_perp=seed.k_perp,
-                    k_mag=seed.k_mag, theta_deg=seed.theta_deg,
+            solutions = [
+                RootSolution(
+                    k_par=seed.k_par,
+                    k_perp=seed.k_perp,
+                    k_mag=seed.k_mag,
+                    theta_deg=seed.theta_deg,
                     omega_nearest=w_obs,
                     residual=seed.score,
-                    iterations=0, converged=False,
+                    iterations=0,
+                    converged=False,
                     seed_idx=idx,
                     seed_k_par=seed.k_par,
                     seed_k_perp=seed.k_perp,
                     seed_score=seed.score,
-                ))
+                )
+                for idx, seed in enumerate(seeds)
+            ]
 
         if do_classify:
-            classify_all(solutions, w_obs, species_data, lcone_data,
-                         J=J, N_default=N_default, iem=iem)
+            classify_all(solutions, w_obs, plasma, J=J, N_default=N_default, iem=iem)
 
         for sol in solutions:
             pol = sol.polarization or {}
-            all_solutions.append({
-                "k_par": sol.k_par,
-                "k_perp": sol.k_perp,
-                "k_mag": sol.k_mag,
-                "theta_deg": sol.theta_deg,
-                "omega_found": sol.omega_nearest,
-                "residual": sol.residual,
-                "converged": sol.converged,
-                "branch": sol.branch if do_classify else None,
-                "ellipticity": pol.get("ellipticity"),
-                "handedness_sign": pol.get("handedness"),
-                "B_parallel_fraction": pol.get("B_parallel_fraction"),
-                "seed_k_par": sol.seed_k_par,
-                "seed_k_perp": sol.seed_k_perp,
-                "seed_score": sol.seed_score,
-            })
+            all_solutions.append(
+                {
+                    "k_par": sol.k_par,
+                    "k_perp": sol.k_perp,
+                    "k_mag": sol.k_mag,
+                    "theta_deg": sol.theta_deg,
+                    "omega_found": sol.omega_nearest,
+                    "residual": sol.residual,
+                    "converged": sol.converged,
+                    "branch": sol.branch if do_classify else None,
+                    "ellipticity": pol.get("ellipticity"),
+                    "handedness_sign": pol.get("handedness"),
+                    "B_parallel_fraction": pol.get("B_parallel_fraction"),
+                    "seed_k_par": sol.seed_k_par,
+                    "seed_k_perp": sol.seed_k_perp,
+                    "seed_score": sol.seed_score,
+                }
+            )
 
     all_solutions.sort(key=lambda s: s["residual"])
     return all_solutions
@@ -190,19 +201,6 @@ def find_k_from_bins(
 
     Currently a placeholder that returns empty results. Full implementation
     requires Gaussian mixture fitting + joint optimization.
-
-    Args:
-        omega_obs: Observed angular frequency (rad/s).
-        vdf_bins: (n_energy, n_pitch_angle) differential flux array.
-        energy_edges: Energy bin edges (eV), length n_energy+1.
-        pitch_edges: Pitch angle bin edges (deg), length n_pitch_angle+1.
-        B0: Background magnetic field (T).
-        species: Dict with 'mass' (proton mass units) and 'charge' (e units).
-        n_components: Number of bi-Maxwellian components for fitting.
-        optimize: If True, request joint optimization once implemented.
-
-    Returns:
-        dict with keys: solutions, fitted_species, vdf_loss, physics_loss
     """
     return {
         "solutions": [],
@@ -211,4 +209,3 @@ def find_k_from_bins(
         "physics_loss": float("inf"),
         "status": "not_implemented",
     }
-

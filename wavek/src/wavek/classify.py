@@ -8,7 +8,7 @@ Adding new branch types requires only adding a row to BRANCH_RULES.
 from typing import Any
 
 import numpy as np
-from bo.solvers.em3d_jax import make_dense_M_jax
+from bo.backends.jax import make_dense_em3d_matrix
 
 from wavek.coordinates import bo_kx_kz_from_par_perp
 
@@ -109,8 +109,7 @@ def extract_polarization(
     k_par: float,
     k_perp: float,
     omega_obs: complex,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     *,
     J: int = 8,
     N_default: int = 1,
@@ -130,8 +129,14 @@ def extract_polarization(
     from scipy.linalg import eig
 
     kx, kz = bo_kx_kz_from_par_perp(k_par, k_perp)
-    M = make_dense_M_jax(kx, kz, species_data, lcone_data,
-                         J=J, N_default=N_default, iem=iem)
+    M = make_dense_em3d_matrix(
+        kx,
+        kz,
+        plasma,
+        J=J,
+        N_default=N_default,
+        iem=iem,
+    )
     M_np = np.asarray(M)
 
     omega_scalar = omega_obs
@@ -212,14 +217,13 @@ def _empty_polarization(k_par: float, k_perp: float) -> dict:
 def classify_all(
     solutions: list[Any],
     omega_obs: complex,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     **kwargs: Any,
 ) -> list[Any]:
     """Add branch and polarization fields to each RootSolution."""
     for sol in solutions:
         pol = extract_polarization(
-            sol.k_par, sol.k_perp, omega_obs, species_data, lcone_data, **kwargs
+            sol.k_par, sol.k_perp, omega_obs, plasma, **kwargs
         )
         sol.polarization = pol
         sol.branch = classify(pol)

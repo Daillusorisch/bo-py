@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+import types
 from dataclasses import dataclass
 
 import numpy as np
@@ -22,7 +24,7 @@ class EigenSolveOptions:
     Formula:
         Dense solving computes all eigenvalues of M or the generalized Darwin
         pair. Sparse solving computes up to ``max_modes`` eigenvalues near
-        ``sigma`` using the same shift-invert path as the legacy solver.
+        ``sigma`` using the same shift-invert path as the current solver.
 
     Units:
         ``sigma`` is an angular frequency in the active BO unit system.
@@ -30,7 +32,7 @@ class EigenSolveOptions:
     Branch assumptions:
         ``use_sparse=False`` ignores ``max_modes`` because dense eigensolve
         returns the full spectrum. ``sigma=None`` falls back to the config's
-        legacy ``wg0`` value.
+        initial eigenvalue target.
 
     Reference:
         ``bo.solvers.base._solve_eigenvalues``.
@@ -39,6 +41,7 @@ class EigenSolveOptions:
     max_modes: int = 100
     sigma: complex | None = None
     use_sparse: bool = True
+    tolerance: float = 1e-8
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,7 @@ class EigenResult:
 
     omega: np.ndarray
     operator: DispersionOperator
+    eigenvectors: np.ndarray | None = None
 
     @property
     def matrix_shape(self) -> tuple[int, int]:
@@ -55,7 +59,7 @@ class EigenResult:
 
 
 class ScipyEigenSolver:
-    """Compatibility wrapper around the current SciPy eigenvalue routine."""
+    """Public wrapper around the current SciPy eigenvalue routine."""
 
     def __init__(self, options: EigenSolveOptions | None = None) -> None:
         self.options = options
@@ -90,17 +94,56 @@ class Mode:
 
     omega: complex
     index: int
+    residual: float | None = None
+    label: str | None = None
 
 
 class ModeMatcher:
     """Simple mode selectors for EigenResult objects."""
 
-    def select_growing(self, result: EigenResult) -> Mode:
+    def select_growing(
+        self,
+        result: EigenResult,
+        real_abs_max: float | None = None,
+        imag_min: float = 0.0,
+    ) -> Mode:
         """Select the mode with maximum imaginary frequency."""
-        idx = int(np.argmax(result.omega.imag))
+        mask = result.omega.imag >= imag_min
+        if real_abs_max is not None:
+            mask &= np.abs(result.omega.real) <= real_abs_max
+        candidates = np.where(mask)[0]
+        idx = int(candidates[np.argmax(result.omega[candidates].imag)]) if candidates.size else int(np.argmax(result.omega.imag))
         return Mode(omega=complex(result.omega[idx]), index=idx)
 
-    def select_nearest(self, result: EigenResult, target: complex) -> Mode:
+    def select_nearest(self, result: EigenResult, target: complex, use_imag: bool = True) -> Mode:
         """Select the mode nearest to a target complex frequency."""
-        idx = int(np.argmin(np.abs(result.omega - target)))
-        return Mode(omega=complex(result.omega[idx]), index=idx)
+        if use_imag:
+            distance = np.abs(result.omega - target)
+        else:
+            distance = np.abs(result.omega.real - target.real)
+        idx = int(np.argmin(distance))
+        return Mode(omega=complex(result.omega[idx]), index=idx, residual=float(distance[idx]))
+
+
+class JaxDenseEigenSolver:
+    """Dense JAX eigensolver facade for differentiable EM3D matrices."""
+
+    def solve(self, operator: DispersionOperator) -> EigenResult:
+        from bo.backends.jax import diffable_eigvals_dense
+
+        return EigenResult(omega=np.asarray(diffable_eigvals_dense(operator.matrix)), operator=operator)
+
+
+def _register_public_submodules() -> None:
+    scipy_module = types.ModuleType(f"{__name__}.scipy")
+    scipy_module.EigenSolveOptions = EigenSolveOptions
+    scipy_module.ScipyEigenSolver = ScipyEigenSolver
+    sys.modules[scipy_module.__name__] = scipy_module
+
+    matching_module = types.ModuleType(f"{__name__}.matching")
+    matching_module.Mode = Mode
+    matching_module.ModeMatcher = ModeMatcher
+    sys.modules[matching_module.__name__] = matching_module
+
+
+_register_public_submodules()

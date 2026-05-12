@@ -8,7 +8,7 @@ jax.config.update("jax_enable_x64", True)
 
 def test_bessel_accuracy():
     """JAX bessel_i_jax must match scipy.special.iv to < 1e-12."""
-    from bo.solvers.jax_bessel import bessel_i_jax
+    from bo.backends.jax_special import modified_bessel_i
 
     max_err = 0.0
     worst = None
@@ -19,7 +19,7 @@ def test_bessel_accuracy():
             if x < 1e-300:
                 x = 0.0
 
-            jv = float(bessel_i_jax(n, jnp.array(x)))
+            jv = float(modified_bessel_i(n, jnp.array(x)))
             sv = iv(abs(n), x)  # I_{-n} = I_n
             if sv == 0:
                 continue
@@ -36,11 +36,11 @@ def test_bessel_accuracy():
 
 def test_bessel_gradient_accuracy():
     """dI_n/dx must match scipy I_n'(x) = (I_{n-1}+I_{n+1})/2."""
-    from bo.solvers.jax_bessel import bessel_i_jax
+    from bo.backends.jax_special import modified_bessel_i
 
     for n in range(0, 9):
         for x in [0.001, 0.01, 0.1, 0.5, 1.0, 2.0]:
-            grad_fn = jax.grad(lambda xv: bessel_i_jax(n, xv))
+            grad_fn = jax.grad(lambda xv: modified_bessel_i(n, xv))
             g_jax = float(grad_fn(jnp.array(x)))
             g_expected = (iv(n-1, x) + iv(n+1, x)) / 2.0
             err = abs(g_jax - g_expected) / max(abs(g_expected), 1e-300)
@@ -52,8 +52,8 @@ def test_bessel_gradient_accuracy():
 
 def test_bessel_gradient_at_zero():
     """dI_0/dx at x=0 must be 0 (since I_1(0)=0)."""
-    from bo.solvers.jax_bessel import bessel_i_jax
+    from bo.backends.jax_special import modified_bessel_i
 
-    grad_fn = jax.grad(lambda xv: bessel_i_jax(0, xv))
+    grad_fn = jax.grad(lambda xv: modified_bessel_i(0, xv))
     g = float(grad_fn(jnp.array(0.0)))
     assert abs(g) < 1e-10, f"I_0'(0) = {g:.2e} (expected 0)"

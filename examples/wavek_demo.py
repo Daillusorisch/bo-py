@@ -1,219 +1,88 @@
-"""
-Demo: wavek end-to-end pipeline on a simulated satellite observation.
+"""WaveK typed-plasma demo on the es1d_beam example."""
 
-Scenario: a satellite observes a plasma with known parameters
-(n, T_parallel, T_perp, v_drift, B0) and detects a peak in the
-magnetic field spectrum at frequency f_obs. The scientist needs
-to know: what is the wave vector k? What wave mode is it?
-
-This demo:
-1. Computes the expected (k, omega) pair from the forward solver
-2. Treats omega as "observed" from field FFT
-3. Runs wavek grid scan to find candidate k vectors
-4. Verifies each candidate against the dispersion relation
-5. Classifies the wave mode from polarization features
-6. Visualizes the solution landscape
-"""
+from __future__ import annotations
 
 import numpy as np
-from bo.config.constants import reset_to_si
+from bo.backends.jax import (
+    diffable_eigvals_dense,
+    make_dense_em3d_matrix,
+    tracked_eigval,
+)
 from bo.public import load_simulation_config
+from wavek.classify import classify, extract_polarization
+from wavek.core import scan_grid
+from wavek.grid import compute_k_range
+from wavek.verify import verify_root
 
 
-def main():
-    # ── Step 1: Load "observed" plasma parameters ──────────────────────
-    print("=" * 60)
-    print("Step 1: Loading plasma parameters from satellite observation")
-    print("=" * 60)
-
-    reset_to_si()
+def main() -> None:
     config = load_simulation_config("examples/es1d_beam/parameters.toml")
-    derived = config.to_plasma_state().derive()
-    sd = list(derived.legacy_species)
-    lc = derived.losscone_state.legacy
-    lds = np.array([sp["lambdaD"] for sp in sd])
-    kn = np.sqrt(np.sum(1.0 / lds**2))
+    plasma = config.to_plasma_state().derive()
+    kn = np.sqrt(np.sum(1.0 / np.array([sp.debye_length for sp in plasma.solver_species]) ** 2))
 
-    for i, sp in enumerate(sd):
-        print(f"  Species {i}: n={sp['ns']:.2e}/m3, "
-              f"T∥={sp['Tzs']:.1f}eV, T⊥={sp['Tps']:.1f}eV, "
-              f"v_d/c={sp['vdsz']:.4f}")
-    print(f"  B0 = {config.B0:.2e} T")
-
-    # ── Step 2: Forward compute the reference (k, omega) ───────────────
-    print("\n" + "=" * 60)
-    print("Step 2: Running forward solver to get reference (k, omega)")
-    print("=" * 60)
-
-    from bo.solvers.em3d_jax import diffable_eigvals_dense, make_dense_M_jax, tracked_eigval
-
-    kx_ref = 1e-30
-    kz_ref = 0.01 * kn  # SAS k (parallel)
-
-    M_ref = make_dense_M_jax(kx_ref, kz_ref, sd, lc, J=8, N_default=1)
-    w_growing = tracked_eigval(M_ref, "growing")
-    omega_obs = complex(float(w_growing.real), float(w_growing.imag))
-    f_obs_hz = omega_obs.real / (2.0 * np.pi)
-
-    print(f"  Reference: k_par = {kz_ref:.6e} rad/m, k_perp ~ 0")
-    print(f"  Growing mode: f = {f_obs_hz:.1f} Hz, gamma = {omega_obs.imag:.1f} rad/s")
-    print(f"  omega = {omega_obs}")
-
-    # Show the full spectrum
-    w_all = diffable_eigvals_dense(M_ref)
-    print("  Top 5 eigenvalues at this k:")
-    for w in w_all[:5]:
-        f_hz = w.real / (2.0 * np.pi)
-        gamma = w.imag
-        print(f"    f={f_hz:.1f} Hz, gamma={gamma:.1f} rad/s")
-
-    # ── Step 3: Inverse search with wavek ──────────────────────────────
-    print("\n" + "=" * 60)
-    print("Step 3: Running wave-k inversion (grid scan)")
-    print("=" * 60)
-    print(f"  Target omega = {omega_obs.real:.1f} + {omega_obs.imag:.1f}j")
-
-    from wavek.grid import compute_k_range
-    k_range = compute_k_range(sd, abs(omega_obs))
-    print(f"  Auto k-range: [{k_range['k_min']:.3e}, {k_range['k_max']:.3e}] rad/m")
-    print(f"    k_thermal = {k_range['k_thermal']:.3e}, k_gyro = {k_range['k_gyro']:.3e}")
-
-    from wavek.core import scan_grid
-    n_k, n_theta = 12, 12
-    print(f"  Scanning {n_k}×{n_theta} = {n_k*n_theta} grid points...")
-
-    ks, thetas, scores, seeds = scan_grid(
-        omega_obs, sd, lc, n_k=n_k, n_theta=n_theta,
-        J=8, N_default=1,
+    k_perp_ref = 1e-30
+    k_par_ref = 0.01 * kn
+    matrix = make_dense_em3d_matrix(
+        k_perp_ref,
+        k_par_ref,
+        plasma,
+        J=config.solver.j_poles,
+        N_default=1,
     )
+    omega_jax = tracked_eigval(matrix, "growing")
+    omega_obs = complex(float(omega_jax.real), float(omega_jax.imag))
 
-    print(f"  Seeds found: {len(seeds)}")
-    for i, s in enumerate(seeds):
-        print(f"    seed {i}: k=({s.k_par:.4e}, {s.k_perp:.4e}), "
-              f"|k|={s.k_mag:.4e}, θ={s.theta_deg:.1f}°, "
-              f"score={s.score:.2e}")
+    print("WaveK typed demo")
+    print(f"  B0 = {config.B0:.3e} T")
+    print(f"  reference k_parallel = {k_par_ref:.6e}, k_perp = {k_perp_ref:.2e}")
+    print(f"  observed omega = {omega_obs.real:.6e} + {omega_obs.imag:.6e}j")
 
-    # ── Step 4: Verify each seed against the dispersion relation ───────
-    print("\n" + "=" * 60)
-    print("Step 4: Verifying candidates")
-    print("=" * 60)
+    spectrum = diffable_eigvals_dense(matrix)
+    print("  top eigenvalues:")
+    for omega in spectrum[:5]:
+        print(f"    {float(omega.real): .6e} + {float(omega.imag): .6e}j")
 
-    from wavek.verify import verify_root
+    k_range = compute_k_range(plasma, abs(omega_obs))
+    ks, thetas, scores, seeds = scan_grid(
+        omega_obs,
+        plasma,
+        n_k=12,
+        n_theta=12,
+        k_range=k_range,
+        J=config.solver.j_poles,
+        N_default=1,
+    )
+    print(f"  grid: {len(ks)} x {len(thetas)}, seeds = {len(seeds)}")
 
-    for i, s in enumerate(seeds):
-        result = verify_root(s.k_par, s.k_perp, omega_obs, sd, lc, J=8, N_default=1)
-        status = "PASS" if result["residual"] < 0.1 * abs(omega_obs) else "FAIL"
-        print(f"  seed {i}: [{status}] |dw| = {result['residual']:.2f} rad/s "
-              f"({result['residual']/abs(omega_obs)*100:.2f}%)")
-
-    # ── Step 5: Classify wave modes ───────────────────────────────────
-    print("\n" + "=" * 60)
-    print("Step 5: Classifying wave modes from polarization")
-    print("=" * 60)
-
-    from wavek.classify import classify, extract_polarization
-
-    for i, s in enumerate(seeds):
-        pol = extract_polarization(s.k_par, s.k_perp, omega_obs, sd, lc,
-                                   J=8, N_default=1)
-        branch = classify(pol)
-        print(f"  seed {i}: {branch}")
-        print(f"    ellipticity={pol['ellipticity']:.4f}, "
-              f"handedness={pol['handedness']:.3f}, "
-              f"B∥/|B|={pol['B_parallel_fraction']:.4f}")
-
-    # ── Step 6: Summary with guided check ──────────────────────────────
-    print("\n" + "=" * 60)
-    print("Step 6: Summary + Guided Check (parallel direction)")
-    print("=" * 60)
-
-    # Also check the known theta=0 manually (guided mode)
-    from wavek.verify import verify_root
-
-    guided_kz = kz_ref  # guided: use known forward k
-    guided_result = verify_root(1e-30, guided_kz, omega_obs, sd, lc, J=8, N_default=1)
-    pol_guided = extract_polarization(1e-30, guided_kz, omega_obs, sd, lc,
-                                      J=8, N_default=1)
-    branch_guided = classify(pol_guided)
-
-    # Grid-auto results
-    if seeds:
-        print(f"\n  Observed: f = {f_obs_hz:.1f} Hz (omega = {omega_obs.real:.1f} rad/s)")
-        print(f"  Reference k = ({kx_ref:.3e}, {kz_ref:.3e}) rad/m (parallel Whistler)")
-
-        print("\n  --- Automated grid scan ---")
-        print(f"  Found {len(seeds)} candidate(s):")
-        best_auto = None
-        best_dk = float("inf")
-        for i, s in enumerate(seeds):
-            result = verify_root(s.k_par, s.k_perp, omega_obs, sd, lc, J=8, N_default=1)
-            pol = extract_polarization(s.k_par, s.k_perp, omega_obs, sd, lc,
-                                       J=8, N_default=1)
-            branch = classify(pol)
-            d_kp = abs(s.k_par - kz_ref) / max(kz_ref, 1e-30) * 100
-            if d_kp < best_dk and result["residual"] < 0.2 * abs(omega_obs):
-                best_dk = d_kp
-                best_auto = s
-            print(f"    #{i}: k_par={s.k_par:.4e}, k_perp={s.k_perp:.4e} "
-                  f"(theta={s.theta_deg:.1f}deg)")
-            print(f"         |dw|={result['residual']:.1f} rad/s, "
-                  f"dk_par={d_kp:.1f}%, {branch}")
-
-        if best_auto:
-            print(f"\n  Best auto candidate: k_par={best_auto.k_par:.4e}, "
-                  f"error={abs(best_auto.k_par-kz_ref)/kz_ref*100:.1f}%")
-
-        print("\n  --- Guided parallel check ---")
-        print(f"  Manual seed at k_par={guided_kz:.4e} (theta=0):")
-        print(f"    |dw| = {guided_result['residual']:.1f} rad/s "
-              f"({guided_result['residual']/abs(omega_obs)*100:.1f}%)")
-        print(f"    Mode = {branch_guided}")
-        print("  Forward verification: omega IS an eigenvalue at this k.")
-
-    # ── Step 7: Visualize ─────────────────────────────────────────────
-    print("\n" + "=" * 60)
-    print("Step 7: Visualizing solution landscape")
-    print("=" * 60)
-
-    try:
-        import matplotlib
-        matplotlib.use("Agg")  # non-interactive
-
-        from wavek.visualize import plot_solution_map
-
-        # Build basic solution dicts for visualization
-        solutions = []
-        for s in seeds:
-            sol = verify_root(s.k_par, s.k_perp, omega_obs, sd, lc, J=8, N_default=1)
-            pol = extract_polarization(s.k_par, s.k_perp, omega_obs, sd, lc,
-                                       J=8, N_default=1)
-            branch = classify(pol)
-            solutions.append({
-                "k_par": s.k_par,
-                "k_perp": s.k_perp,
-                "k_mag": s.k_mag,
-                "theta_deg": s.theta_deg,
-                "residual": sol["residual"],
-                "branch": branch,
-                "converged": True,
-            })
-
-        fig_path = "output/wavek_demo_map.pdf"
-        import os
-        os.makedirs(os.path.dirname(fig_path), exist_ok=True)
-        plot_solution_map(
-            omega_obs, scores, ks, thetas,
-            k_range, seeds, solutions,
-            title=f"wavek solution map: $f_{{obs}}={f_obs_hz:.0f}$ Hz",
+    solutions = []
+    for seed in seeds:
+        check = verify_root(
+            seed.k_par,
+            seed.k_perp,
+            omega_obs,
+            plasma,
+            J=config.solver.j_poles,
+            N_default=1,
         )
-        import matplotlib.pyplot as plt
-        plt.savefig(fig_path, dpi=150, bbox_inches="tight")
-        plt.close()
-        print(f"  Saved: {fig_path}")
-    except Exception as e:
-        print(f"  Visualization skipped: {e}")
+        pol = extract_polarization(
+            seed.k_par,
+            seed.k_perp,
+            omega_obs,
+            plasma,
+            J=config.solver.j_poles,
+            N_default=1,
+        )
+        branch = classify(pol)
+        solutions.append((check["residual"], seed, branch))
 
-    print("\nDone.")
+    for residual, seed, branch in sorted(solutions, key=lambda item: item[0])[:5]:
+        print(
+            "  candidate: "
+            f"k_parallel={seed.k_par:.6e}, k_perp={seed.k_perp:.6e}, "
+            f"theta={seed.theta_deg:.2f}, residual={residual:.3e}, branch={branch}"
+        )
+
+    _ = scores
 
 
 if __name__ == "__main__":

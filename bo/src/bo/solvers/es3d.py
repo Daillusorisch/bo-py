@@ -11,22 +11,61 @@ Reference: bo_es3d_matrix.m
 import numpy as np
 from scipy.sparse import csr_matrix, lil_matrix
 
-from bo.solvers.em3d_math import (
+from bo.solvers.em3d import (
     bessel_harmonic_coefficients,
     integral_harmonic_coefficients,
 )
-from bo.solvers.es3d_math import (
-    es3d_magnetized_response,
-    es3d_unmagnetized_response,
-)
 from bo.utils.jpole import get_jpole_coeffs
+
+
+def es3d_unmagnetized_response(
+    branch_weight: float,
+    plasma_frequency_squared: float,
+    pole_weight: complex,
+    pole: complex,
+    projected_thermal_speed: float,
+) -> complex:
+    """Compute the ES3D scalar response for one unmagnetized pole."""
+    return (
+        2.0
+        * branch_weight
+        * plasma_frequency_squared
+        * pole_weight
+        * pole
+        / projected_thermal_speed
+    )
+
+
+def es3d_magnetized_response(
+    branch_weight: float,
+    plasma_frequency_squared: float,
+    pole_weight: complex,
+    harmonic_coefficient: float,
+    kz: float,
+    vt_parallel: float,
+    pole: complex,
+    n: int,
+    gyrofrequency: float,
+    vt_perp: float,
+    k_squared: float,
+) -> complex:
+    """Compute the ES3D scalar response for one magnetized pole."""
+    return (
+        branch_weight
+        * plasma_frequency_squared
+        * pole_weight
+        * (
+            harmonic_coefficient * kz / vt_parallel * pole
+            + harmonic_coefficient * n * gyrofrequency / (vt_perp**2)
+        )
+        / k_squared
+    )
 
 
 def build_es3d_matrix(
     kx: float,
     kz: float,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     J: int = 8,
     N_default: int = 3,
 ) -> tuple:
@@ -38,15 +77,16 @@ def build_es3d_matrix(
     Args:
         kx: Perpendicular wavenumber (1/m).
         kz: Parallel wavenumber (1/m).
-        species_data: List of per-species computed dicts.
-        lcone_data: Loss cone parameters from physics/losscone.py.
+        plasma: Typed derived plasma state.
         J: J-pole order.
-        N_override: Optional per-species N override.
+        N_default: Harmonic half-width for magnetized species.
 
     Returns:
         (M, None) — M is scipy.sparse.csr_matrix, None means no MB matrix.
     """
-    S = len(species_data)
+    solver_species = plasma.solver_species
+    distribution = plasma.distribution_state
+    S = len(solver_species)
     bj, cj = get_jpole_coeffs(J)
     k = np.sqrt(kx**2 + kz**2)
 
@@ -54,7 +94,7 @@ def build_es3d_matrix(
         kx = 1e-30
 
     # Determine magnetized/unmagnetized indices
-    jds = [s for s in range(S) if species_data[s]["magnetized"] == 0]
+    jds = [s for s in range(S) if not solver_species[s].magnetized]
     jds_set = set(jds)
 
     # Number of harmonics per species
@@ -64,7 +104,7 @@ def build_es3d_matrix(
 
     for s in range(S):
         if s in jds_set:
-            Ns[s] = lcone_data["nrsab"][s]
+            Ns[s] = distribution.nrsab[s]
             Nss[s] = 0
         else:
             Ns[s] = 2 * N_harm + 1
@@ -86,27 +126,23 @@ def build_es3d_matrix(
         czjj = cj.copy()
 
     for s in range(S):
-        sp = species_data[s]
-        wps2 = sp["wps"] ** 2
-        vtzs = sp["vtzs"]
-        wcs_s = sp["wcs"]
-        vdsx_si = sp["vdsx_SI"]
-        vdsz_si = sp["vdsz_SI"]
-        nus = sp["nus"]
+        sp = solver_species[s]
+        wps2 = sp.plasma_frequency**2
+        vtzs = sp.thermal_parallel
+        wcs_s = sp.gyrofrequency
+        vdsx_si = sp.drift_x * np.sqrt(sp.units_c2)
+        vdsz_si = sp.drift_parallel * np.sqrt(sp.units_c2)
+        nus = sp.collision_frequency
 
-        vtpsab = lcone_data["vtpsab"]
-        kvtsab2 = lcone_data.get("kvtsab2", None)
-
-        rsab = lcone_data["rsab"]
-        Asab = lcone_data["Asab"]
-
-        if kvtsab2 is None:
-            kvtsab2_0 = (kx * vtpsab[0, :]) ** 2 + (kz * vtzs) ** 2
-            kvtsab2_1 = (kx * vtpsab[1, :]) ** 2 + (kz * vtzs) ** 2
-            kvtsab2_arr = np.array([kvtsab2_0, kvtsab2_1])
-            kvtsab_arr = np.sqrt(kvtsab2_arr)
-        else:
-            kvtsab_arr = np.sqrt(kvtsab2)
+        vtpsab = distribution.vtpsab
+        rsab = distribution.rsab
+        Asab = distribution.Asab
+        kvtsab_arr = np.array(
+            [
+                np.sqrt((kx * vtpsab[0, :]) ** 2 + (kz * vtzs) ** 2),
+                np.sqrt((kx * vtpsab[1, :]) ** 2 + (kz * vtzs) ** 2),
+            ]
+        )
 
         if s in jds_set:
             # --- Unmagnetized species ---
@@ -132,7 +168,7 @@ def build_es3d_matrix(
                     snj += 1
         else:
             # --- Magnetized species ---
-            asab_val = kx * lcone_data["rhocsab"][:, s] * np.sqrt(2.0)
+            asab_val = kx * distribution.rhocsab[:, s] * np.sqrt(2.0)
             n_iter = range(-Nss[s], Nss[s] + 1)
 
             for n in n_iter:
@@ -145,12 +181,12 @@ def build_es3d_matrix(
                         + n * wcs_s
                     )
                     # Accumulate over loss cone sub-distributions
-                    for iab in range(lcone_data["nrsab"][s]):
+                    for iab in range(distribution.nrsab[s]):
                         Anab0 = _compute_An(
                             n, asab_val[iab],
-                            lcone_data["bsab"][iab, s],
+                            distribution.bsab[iab, s],
                             Asab[iab, s],
-                            ring_beam=(sp["vdsr"] != 0.0),
+                            ring_beam=(sp.ring_drift != 0.0),
                         )
 
                         bsnj[snj] += es3d_magnetized_response(

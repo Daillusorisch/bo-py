@@ -1,23 +1,6 @@
 [tool.uv.workspace]
 members = ["bo", "wavek"]
 
-[tool.ruff]
-line-length = 100
-target-version = "py311"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "N", "W", "UP"]
-ignore = ["E501", "N802", "N803", "N806", "N815"]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/*.py" = ["F403", "F405"]
-"bo/src/bo/solvers/em3d_jax.py" = ["E701", "E702", "E402"]
-"tests/test_12_jax_diffable.py" = ["E402"]
-"tests/test_14_fuzz.py" = ["E402"]
-"tests/test_15_gradients.py" = ["E402"]
-"wavek/src/wavek/core.py" = ["E402"]
-"wavek/src/wavek/refine.py" = ["E402"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

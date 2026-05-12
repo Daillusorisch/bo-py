@@ -1,10 +1,9 @@
 """Automatic k-range derivation and log-polar grid generation."""
 
 import numpy as np
-from bo.config import constants
 
 
-def compute_k_range(species_data: list[dict], omega_obs: float) -> dict:
+def compute_k_range(plasma, omega_obs: float) -> dict:
     """Derive physically meaningful k-range from plasma parameters.
 
     k_min = omega / c   (electromagnetic vacuum lower bound)
@@ -13,17 +12,18 @@ def compute_k_range(species_data: list[dict], omega_obs: float) -> dict:
     Returns:
         dict with keys: k_min, k_max, k_thermal, k_gyro
     """
-    c = np.sqrt(constants.C2)
+    c2 = plasma.units.c2
+    c = np.sqrt(c2)
     k_min = omega_obs / c if c > 0 else omega_obs
 
     k_thermal = 0.0
     k_gyro = 0.0
-    for sp in species_data:
-        wps = sp["wps"]
-        vtps = max(sp["vtps"], 1e-30)
+    for sp in plasma.solver_species:
+        wps = sp.plasma_frequency
+        vtps = max(sp.thermal_perp, 1e-30)
         k_thermal = max(k_thermal, wps / vtps)
-        if abs(sp["wcs"]) > 0:
-            k_gyro = max(k_gyro, abs(sp["wcs"]) / vtps)
+        if abs(sp.gyrofrequency) > 0:
+            k_gyro = max(k_gyro, abs(sp.gyrofrequency) / vtps)
 
     k_max = max(k_thermal, k_gyro, k_min) * 1.5
     if k_max <= k_min:

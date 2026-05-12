@@ -1,6 +1,6 @@
 """Test 10: Unit tests for utility modules (J-pole, integrals, physics)."""
 import numpy as np
-from bo.config.constants import C2, EPSILON0, KB, QE
+from bo.core.units import UnitSystem
 from bo.utils.integrals import funAn, funBn
 from bo.utils.jpole import get_jpole_coeffs
 
@@ -40,10 +40,11 @@ def test_funBn_small_a():
 
 def test_constants_si():
     """Physical constants should have correct SI values."""
-    assert abs(C2 - (2.99792458e8)**2) / C2 < 1e-10
-    assert abs(EPSILON0 - 8.854187817e-12) < 1e-15
-    assert abs(KB - 1.38064852e-23) < 1e-28
-    assert abs(QE - 1.60217662e-19) < 1e-25
+    units = UnitSystem.si()
+    assert abs(units.c2 - (2.99792458e8)**2) / units.c2 < 1e-10
+    assert abs(units.epsilon0 - 8.854187817e-12) < 1e-15
+    assert abs(units.kB - 1.38064852e-23) < 1e-28
+    assert abs(units.qe - 1.60217662e-19) < 1e-25
 
 
 def test_jpole_j8_accuracy():

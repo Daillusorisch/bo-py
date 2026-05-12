@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import numpy as np
+from bo.backends.jax import build_sparse_em3d_matrix
 from bo.solvers.base import _solve_eigenvalues
 from bo.solvers.em3d import build_em3d_matrix
-from bo.solvers.em3d_jax import build_em3d_matrix_jax
 
 
 def test_jin2024_numpy_backend_matches_matlab_export():
@@ -24,14 +24,13 @@ def test_jin2024_numpy_backend_matches_matlab_export():
     ml_k = np.ravel(matlab["k_norm"])
     idx = int(np.argmin(np.abs(ml_k - 0.19)))
 
-    species_data, losscone_data, wn, kn = jin.build_table1_species(6.5e-9)
+    plasma, wn, kn = jin.build_table1_plasma(6.5e-9)
     theta = np.radians(30.0)
     k = float(ml_k[idx] * kn)
     matrix, mass_matrix = build_em3d_matrix(
         k * np.sin(theta),
         k * np.cos(theta),
-        species_data,
-        losscone_data,
+        plasma,
         J=8,
         N_default=3,
         iem=1,
@@ -69,14 +68,13 @@ def test_jin2024_jax_backend_matches_matlab_export():
     ml_k = np.ravel(matlab["k_norm"])
     idx = int(np.argmin(np.abs(ml_k - 0.19)))
 
-    species_data, losscone_data, wn, kn = jin.build_table1_species(6.5e-9)
+    plasma, wn, kn = jin.build_table1_plasma(6.5e-9)
     theta = np.radians(30.0)
     k = float(ml_k[idx] * kn)
-    matrix, mass_matrix = build_em3d_matrix_jax(
+    matrix, mass_matrix = build_sparse_em3d_matrix(
         k * np.sin(theta),
         k * np.cos(theta),
-        species_data,
-        losscone_data,
+        plasma,
         J=8,
         N_default=3,
         iem=1,

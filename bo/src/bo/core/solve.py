@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
-from bo.core.public_models import SimulationConfig
+from bo.core.public_models import SimulationConfig, SolverConfig
 from bo.core.runtime import RuntimeConfig, runtime_config
-from bo.physics.fluid import compute_fluid_params
-from bo.solvers.base import _solve_eigenvalues
 from bo.solvers.em3d import build_em3d_matrix
 from bo.solvers.es3d import build_es3d_matrix
 from bo.solvers.fluid import build_fluid_matrix
 
 
-def solve_at(config: SimulationConfig, *, kx: float, kz: float) -> dict:
+def solve_at(
+    plasma,
+    k,
+    model=None,
+    eigensolver=None,
+    options=None,
+):
     """Solve one BO dispersion matrix at a concrete wave vector.
 
     Role:
         Exposes the core solver without requiring a parameter scan or TOML file.
-        This is a compatibility facade over the current verified matrix builders.
+        The public signature receives typed plasma state and a named
+        ``WaveVector``.
 
     Formula:
         Builds M(kx,kz), optionally MB(kx,kz) for Darwin, then solves
@@ -30,57 +35,53 @@ def solve_at(config: SimulationConfig, *, kx: float, kz: float) -> dict:
 
     Branch assumptions:
         The public ``SimulationConfig`` provides the typed plasma derivation.
-        A legacy scan config is still produced internally because the verified
-        matrix builders have not been replaced yet. JAX dense solving is not
-        used by this compatibility helper.
+        JAX dense solving is not used by this helper; it builds the selected
+        sparse operator and delegates to the configured eigensolver.
 
     Reference:
         Current ``bo.simulation.run_simulation`` setup and ``bo.solvers.base``.
     """
-    sim = runtime_config(config)
-    derived = config.to_plasma_state().derive()
-    species_data = list(derived.legacy_species)
-    lcone_data = derived.losscone_state.legacy
-    norm = {
-        "wn": derived.normalization.frequency,
-        "kn": derived.normalization.wavenumber,
-    }
-    matrix, mass_matrix = _build_matrix(sim, species_data, lcone_data, kx, kz)
-    nn = matrix.shape[0]
-    nw = nn if sim.sparse_mode == 0 else min(nn, 10)
-    omega = _solve_eigenvalues(
-        matrix,
-        mass_matrix,
-        sim.sparse_mode,
-        nw,
-        sim.initial_guess * norm["wn"],
-        sim.model_id,
-        nn,
-    )
+    from bo.dispersion import DispersionOperator
+    from bo.eigensolve import ScipyEigenSolver
 
-    return {
-        "omega": omega,
-        "matrix_shape": matrix.shape,
-        "normalization": norm,
-        "kx": kx,
-        "kz": kz,
-    }
+    derived = plasma.derive() if hasattr(plasma, "derive") else plasma
+    if model is not None:
+        operator = model.build_operator(derived, k)
+    else:
+        config = SimulationConfig(
+            B0=derived.B0,
+            species=tuple(item.base for item in derived.species),
+            solver=SolverConfig(model="em3d"),
+            output_level=0,
+            units=derived.units,
+            normalization_mode=derived.normalization.mode,
+            ion_species_indices=derived.normalization.ion_species_indices,
+        )
+        sim = runtime_config(config)
+        matrix, mass_matrix = build_solver_matrix(sim, derived, k.kx, k.kz)
+        operator = DispersionOperator(
+            matrix=matrix,
+            mass_matrix=mass_matrix,
+            model_name="em3d",
+            backend_name="numpy",
+            config=config,
+        )
+    solver = eigensolver or ScipyEigenSolver(options)
+    return solver.solve(operator)
 
 
-def _build_matrix(
+def build_solver_matrix(
     sim: RuntimeConfig,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     kx: float,
     kz: float,
 ) -> tuple:
-    """Build the solver matrix for one legacy simulation mode."""
+    """Build the solver matrix for one runtime mode from typed plasma."""
     if sim.model_id in (1, 2):
         return build_em3d_matrix(
             kx,
             kz,
-            species_data,
-            lcone_data,
+            plasma,
             J=sim.j_poles,
             N_default=sim.harmonics,
             iem=sim.model_id,
@@ -90,16 +91,17 @@ def _build_matrix(
         return build_es3d_matrix(
             kx,
             kz,
-            species_data,
-            lcone_data,
+            plasma,
             J=sim.j_poles,
             N_default=sim.harmonics,
         )
     if sim.model_id == 3:
-        fluid_data = compute_fluid_params(
-            species_data,
+        return build_fluid_matrix(
+            kx,
+            kz,
+            plasma,
+            sim.B0,
             sim.gamma_parallel,
             sim.gamma_perp,
         )
-        return build_fluid_matrix(kx, kz, species_data, fluid_data, sim.B0)
     raise ValueError(f"Unknown model_id={sim.model_id}")

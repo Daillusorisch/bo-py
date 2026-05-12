@@ -3,12 +3,11 @@ from conftest import *
 
 
 def test_darwin_em3d():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/Darwin/parameters.toml", "wc_kn", iem_override=1)
     assert_kwout_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         wn,
         "darwin_em3d_kwout.txt",
@@ -19,12 +18,11 @@ def test_darwin_em3d():
 
 
 def test_darwin_iem2():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/Darwin/parameters.toml", "wc_kn", iem_override=2)
     assert_kwout_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         wn,
         "darwin_iem2_kwout.txt",

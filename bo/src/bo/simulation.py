@@ -12,12 +12,9 @@ import numpy as np
 from bo.config.io import load_simulation_config
 from bo.core.public_models import SimulationConfig
 from bo.core.runtime import runtime_config
-from bo.physics.fluid import compute_fluid_params
+from bo.core.solve import build_solver_matrix
 from bo.post.plot import plot_all
 from bo.solvers.base import build_scan_grid, sweep_parameters
-from bo.solvers.em3d import build_em3d_matrix
-from bo.solvers.es3d import build_es3d_matrix
-from bo.solvers.fluid import build_fluid_matrix
 
 
 def run_simulation(config: str | SimulationConfig) -> dict:
@@ -40,14 +37,14 @@ def run_simulation(config: str | SimulationConfig) -> dict:
 
     sim = runtime_config(config)
     derived = config.to_plasma_state().derive()
-    species_data = list(derived.legacy_species)
     norm = {
         "wn": derived.normalization.frequency,
         "kn": derived.normalization.wavenumber,
     }
-    lcone_data = derived.losscone_state.legacy
 
-    S = len(species_data)
+    species = derived.solver_species
+    distribution = derived.distribution_state
+    S = len(species)
     wn = norm["wn"]
     kn = norm["kn"]
     print(f"wn = {wn:.4e} rad/s, kn = {kn:.4e} 1/m")
@@ -70,12 +67,13 @@ def run_simulation(config: str | SimulationConfig) -> dict:
         print(f"N = {sim.harmonics}, J = {sim.j_poles}")
 
     print(f"S = {S}, B0 = {sim.B0:.3g} T")
-    for s in range(S):
-        sp = species_data[s]
+    for s, sp in enumerate(species):
         print(
-            f"  sp{s + 1}: q={sp['qs']:.0f}, m={sp['ms']:.4g}, n={sp['ns']:.3g}, "
-            f"Tz={sp['Tzs']:.1f}eV, Tp={sp['Tps']:.1f}eV, "
-            f"wp={sp['wps']:.3e}, wc={sp['wcs']:.3e}"
+            f"  sp{s + 1}: q={sp.charge_number:.0f}, "
+            f"m={sp.mass_number:.4g}, n={sp.density:.3g}, "
+            f"Tz={sp.temperature_parallel:.1f}eV, "
+            f"Tp={sp.temperature_perp:.1f}eV, "
+            f"wp={sp.plasma_frequency:.3e}, wc={sp.gyrofrequency:.3e}"
         )
 
     # --- Build scan grid ---
@@ -86,12 +84,12 @@ def run_simulation(config: str | SimulationConfig) -> dict:
 
     # --- Determine matrix dimensions ---
     if iem != 3:
-        jds = [s for s in range(S) if species_data[s]["magnetized"] == 0]
+        unmagnetized = [s for s in range(S) if not species[s].magnetized]
         Ns = np.zeros(S, dtype=int)
         Nss = np.zeros(S, dtype=int)
         for s in range(S):
-            if s in jds:
-                Ns[s] = lcone_data["nrsab"][s]
+            if s in unmagnetized:
+                Ns[s] = distribution.nrsab[s]
             else:
                 Ns[s] = 2 * sim.harmonics + 1
                 Nss[s] = sim.harmonics
@@ -116,22 +114,7 @@ def run_simulation(config: str | SimulationConfig) -> dict:
 
     # --- Define matrix builder ---
     def matrix_builder(kx, kz):
-        if iem in (1, 2):
-            return build_em3d_matrix(
-                kx, kz, species_data, lcone_data,
-                J=sim.j_poles, N_default=sim.harmonics, iem=iem, imethod=sim.method,
-            )
-        elif iem == 0:
-            return build_es3d_matrix(
-                kx, kz, species_data, lcone_data, J=sim.j_poles, N_default=sim.harmonics,
-            )
-        elif iem == 3:
-            fluid_data = compute_fluid_params(
-                species_data, sim.gamma_parallel, sim.gamma_perp
-            )
-            return build_fluid_matrix(kx, kz, species_data, fluid_data, sim.B0)
-        else:
-            raise ValueError(f"Unknown iem={iem}")
+        return build_solver_matrix(sim, derived, kx, kz)
 
     # --- Parameter sweep ---
     print("Running parameter sweep...")
@@ -150,8 +133,8 @@ def run_simulation(config: str | SimulationConfig) -> dict:
         "N": sim.harmonics,
         "J": sim.j_poles,
         "iem": iem,
-        "betasz": species_data[0]["betasz"] if S > 0 else 0,
-        "betasp": species_data[0]["betasp"] if S > 0 else 0,
+        "betasz": species[0].beta_parallel if S > 0 else 0,
+        "betasp": species[0].beta_perp if S > 0 else 0,
         "runtime": time.time() - t_start,
     }
     grid_info = {"npa": npa, "npb": npb, "iloga": sim.log_a, "ilogb": sim.log_b,

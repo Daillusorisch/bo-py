@@ -53,7 +53,7 @@ def test_manual_simulation_config_runs_like_loaded_config():
     np.testing.assert_allclose(manual_results["omega"], loaded_results["omega"])
 
 
-def test_load_simulation_config_returns_public_config_matching_legacy_file():
+def test_load_simulation_config_returns_public_config_matching_example_file():
     """TOML files should load into the same public config type users can build."""
     public_config = load_simulation_config("examples/coldplasma/parameters.toml")
 
@@ -97,7 +97,7 @@ def test_run_simulation_uses_public_config_derived_state(monkeypatch):
 
 
 def test_public_config_conversion_preserves_species_fields():
-    """Public config conversion should preserve the legacy solver fields."""
+    """Public config conversion should preserve solver-facing fields."""
     from bo.core.runtime import runtime_config
 
     config = SimulationConfig(
@@ -169,6 +169,9 @@ def test_public_config_defaults_munit_from_unit_system():
 
 def test_solve_at_returns_eigenvalues_for_public_config():
     """Public single-point solve should expose the core solver without a scan."""
+    from bo.core.wave import WaveVector
+    from bo.eigensolve import EigenResult
+
     config = SimulationConfig(
         B0=1.0e-7,
         species=(
@@ -179,15 +182,17 @@ def test_solve_at_returns_eigenvalues_for_public_config():
         output_level=0,
     )
 
-    result = solve_at(config, kx=1e-30, kz=1e-4)
+    result = solve_at(config.to_plasma_state(), WaveVector(kx=1e-30, kz=1e-4))
 
-    assert result["omega"].size > 0
-    assert result["matrix_shape"][0] == result["matrix_shape"][1]
-    assert np.isfinite(result["omega"]).all()
+    assert isinstance(result, EigenResult)
+    assert result.omega.size > 0
+    assert result.operator.matrix.shape[0] == result.operator.matrix.shape[1]
+    assert np.isfinite(result.omega).all()
 
 
 def test_wavek_observation_accepts_public_bo_config():
     """WaveK should be callable from public BO config objects."""
+    from bo.core.wave import WaveVector
     from wavek.api import WaveObservation, find_k_for_observation
 
     config = SimulationConfig(
@@ -199,7 +204,7 @@ def test_wavek_observation_accepts_public_bo_config():
         solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
         output_level=0,
     )
-    observed = solve_at(config, kx=1e-30, kz=1e-4)["omega"][0]
+    observed = solve_at(config.to_plasma_state(), WaveVector(kx=1e-30, kz=1e-4)).omega[0]
 
     result = find_k_for_observation(
         WaveObservation(omega=observed, plasma=config),
@@ -214,6 +219,7 @@ def test_wavek_observation_accepts_public_bo_config():
 def test_wavek_observation_uses_public_derived_state(monkeypatch):
     """WaveK observation entry should reuse BO public plasma derivation."""
     from bo.core.plasma import PlasmaState
+    from bo.core.wave import WaveVector
     from wavek.api import WaveObservation, find_k_for_observation
 
     calls = {"derive": 0}
@@ -226,7 +232,7 @@ def test_wavek_observation_uses_public_derived_state(monkeypatch):
         solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
         output_level=0,
     )
-    omega = solve_at(config, kx=1e-30, kz=1e-4)["omega"][0]
+    omega = solve_at(config.to_plasma_state(), WaveVector(kx=1e-30, kz=1e-4)).omega[0]
     original_derive = PlasmaState.derive
 
     def counted_derive(self):

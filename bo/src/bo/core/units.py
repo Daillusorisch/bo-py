@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from bo.config import constants
-
 
 @dataclass(frozen=True)
 class UnitSystem:
@@ -23,9 +21,8 @@ class UnitSystem:
         c=300, epsilon0=1, kB=1, qe=1, mp=1, me=1/900 convention.
 
     Branch assumptions:
-        Current compatibility solvers still read module globals. This value
-        object is used by typed core models first; full solver injection is a
-        later migration step.
+        Solver code receives these values through public configuration and
+        derived plasma state rather than reading mutable module globals.
 
     Reference:
         Architecture document's UnitSystem design.
@@ -68,18 +65,4 @@ class UnitSystem:
             mp=1.0,
             me=1.0 / 900.0,
             munit=1.0,
-        )
-
-    @classmethod
-    def from_current_globals(cls) -> UnitSystem:
-        """Capture the currently active legacy constants as a value object."""
-        return cls(
-            c2=constants.C2,
-            epsilon0=constants.EPSILON0,
-            mu0=constants.MU0,
-            kB=constants.KB,
-            qe=constants.QE,
-            mp=constants.MP,
-            me=constants.ME,
-            munit=constants.MUNIT_DEFAULT,
         )

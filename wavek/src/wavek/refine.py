@@ -9,7 +9,7 @@ import numpy as np
 
 jax.config.update("jax_enable_x64", True)
 
-from bo.solvers.em3d_jax import eigval_by_matching, make_dense_M_jax
+from bo.backends.jax import eigval_by_matching, make_dense_em3d_matrix
 
 from wavek.coordinates import bo_kx_kz_from_par_perp
 from wavek.core import SeedPoint
@@ -36,8 +36,7 @@ class RootSolution:
 def refine_root(
     seed: SeedPoint,
     omega_obs: complex,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     *,
     max_iter: int = 100,
     lr: float = 0.01,
@@ -57,8 +56,7 @@ def refine_root(
     """
     omega_re = float(omega_obs.real)
     omega_im = float(omega_obs.imag)
-    sd_ref = species_data
-    lc_ref = lcone_data
+    plasma_ref = plasma
     J_local = J
     N_local = N_default
     iem_local = iem
@@ -67,8 +65,14 @@ def refine_root(
         kpar = k_arr[0]
         kperp = k_arr[1]
         kx, kz = bo_kx_kz_from_par_perp(kpar, kperp)
-        M = make_dense_M_jax(kx, kz, sd_ref, lc_ref,
-                             J=J_local, N_default=N_local, iem=iem_local)
+        M = make_dense_em3d_matrix(
+            kx,
+            kz,
+            plasma_ref,
+            J=J_local,
+            N_default=N_local,
+            iem=iem_local,
+        )
         w = eigval_by_matching(M, omega_re, omega_im)
         return jnp.abs(w - omega_obs) ** 2
 
@@ -125,8 +129,14 @@ def refine_root(
         theta_deg_val += 180.0
 
     kx_final, kz_final = bo_kx_kz_from_par_perp(k_par, k_perp)
-    M_final = make_dense_M_jax(kx_final, kz_final, species_data, lcone_data,
-                               J=J_local, N_default=N_local, iem=iem_local)
+    M_final = make_dense_em3d_matrix(
+        kx_final,
+        kz_final,
+        plasma,
+        J=J_local,
+        N_default=N_local,
+        iem=iem_local,
+    )
     w_final = eigval_by_matching(M_final, omega_re, omega_im)
     eig_residual = float(jnp.abs(w_final - omega_obs) ** 2)
 
@@ -149,15 +159,13 @@ def refine_root(
 def refine_all(
     seeds: list[SeedPoint],
     omega_obs: complex,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     **refine_kwargs: Any,
 ) -> list[RootSolution]:
     """Refine all seeds and deduplicate converged roots."""
     solutions = []
     for idx, seed in enumerate(seeds):
-        sol = refine_root(seed, omega_obs, species_data, lcone_data,
-                          **refine_kwargs)
+        sol = refine_root(seed, omega_obs, plasma, **refine_kwargs)
         sol.seed_idx = idx
         solutions.append(sol)
     return _deduplicate_solutions(solutions)

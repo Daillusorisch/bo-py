@@ -3,12 +3,11 @@ from conftest import *
 
 
 def test_beammode_growing():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/beammode/parameters.toml")
     assert_kwout_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         wn,
         "beammode_kwout.txt",

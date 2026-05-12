@@ -14,10 +14,10 @@ def _default_units():
 
 
 def _current_units():
-    """Capture currently active legacy constants as a unit-system value object."""
+    """Return the default public unit-system value object."""
     from bo.core.units import UnitSystem
 
-    return UnitSystem.from_current_globals()
+    return UnitSystem.si()
 
 
 @dataclass(frozen=True)
@@ -34,12 +34,12 @@ class Species:
         existing physics layer.
 
     Units:
-        The fields use the same active unit convention as existing TOML inputs:
+        The fields use the active unit convention selected by ``UnitSystem``:
         density in m^-3 for SI runs, temperatures in eV for SI runs, and drifts
-        as fractions of c in current compatibility mode.
+        in the selected speed unit.
 
     Branch assumptions:
-        ``magnetized=False`` maps to the legacy unmagnetized branch.
+        ``magnetized=False`` selects the unmagnetized kinetic branch.
 
     Reference:
         Public architecture's typed species input model.
@@ -64,8 +64,8 @@ class SolverConfig:
     """Public solver configuration.
 
     Role:
-        Names solver choices without exposing the legacy ``iem`` integer as the
-        primary user-facing option.
+        Names solver choices without exposing the integer backend branch id as
+        the primary user-facing option.
 
     Formula:
         ``model`` maps to backend model ids: es3d -> 0, em3d -> 1, darwin -> 2,
@@ -75,8 +75,7 @@ class SolverConfig:
         Solver options are dimensionless controls.
 
     Branch assumptions:
-        ``backend`` is currently advisory for compatibility; the legacy runner
-        uses NumPy/SciPy matrix assembly.
+        ``backend`` selects the matrix assembly backend where implemented.
 
     Reference:
         BO backend model selection.
@@ -88,8 +87,8 @@ class SolverConfig:
     j_poles: int = 8
     method: Literal[0, 1] = 1
 
-    def legacy_iem(self) -> int:
-        """Return the legacy integer solver mode."""
+    def model_id(self) -> int:
+        """Return the backend integer solver mode."""
         return {"es3d": 0, "em3d": 1, "darwin": 2, "fluid": 3}[self.model]
 
 
@@ -98,7 +97,7 @@ class ScanConfig:
     """Public scan-grid configuration.
 
     Role:
-        Describes the two legacy BO scan axes with named fields.
+        Describes the two BO scan axes with named fields.
 
     Formula:
         ``a_range`` and ``b_range`` are (start, stop, step) triples for
@@ -136,9 +135,8 @@ class SimulationConfig:
         from it by ``bo.core.runtime.runtime_config``.
 
     Units:
-        Uses the same compatibility units as ``Species`` and existing TOML
-        files. Full unit-system value objects will be introduced in a later
-        migration phase.
+        Uses the same unit convention as ``Species`` and the selected
+        ``UnitSystem``.
 
     Branch assumptions:
         File loading and manual construction both create this same object.
@@ -163,7 +161,7 @@ class SimulationConfig:
     gamma_perp: float = 1.0
 
     def __post_init__(self) -> None:
-        """Fill compatibility mass unit from the selected unit system.
+        """Fill mass unit from the selected unit system.
 
         Role:
             Keeps ``SimulationConfig`` internally consistent when callers choose
@@ -179,7 +177,7 @@ class SimulationConfig:
             in the selected unit convention.
 
         Branch assumptions:
-            An explicit ``munit`` still wins for legacy compatibility cases.
+            An explicit ``munit`` still wins for manually normalized cases.
 
         Reference:
             Existing BO munit convention.

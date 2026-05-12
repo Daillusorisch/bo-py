@@ -3,9 +3,10 @@
 from bo.core.plasma import (
     DerivedPlasma,
     DerivedSpecies,
-    LossConeState,
+    DistributionState,
     Normalization,
     PlasmaState,
+    SolverSpecies,
 )
 from bo.core.units import UnitSystem
 from bo.core.wave import WaveVector
@@ -13,9 +14,10 @@ from bo.core.wave import WaveVector
 __all__ = [
     "DerivedPlasma",
     "DerivedSpecies",
-    "LossConeState",
+    "DistributionState",
     "Normalization",
     "PlasmaState",
+    "SolverSpecies",
     "UnitSystem",
     "WaveVector",
 ]

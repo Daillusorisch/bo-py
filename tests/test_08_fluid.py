@@ -3,12 +3,11 @@ from conftest import *
 
 
 def test_fluid():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/fluid/parameters.toml")
     assert_kwout_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         wn,
         "fluid_kwout.txt",

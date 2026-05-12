@@ -88,12 +88,17 @@ def load_simulation_config(toml_path: str):
     sim_data = data.get("simulation", {})
     normalization_data = data.get("normalization", {})
     species = _load_species(data, path)
-    munit_val = _parse_munit(sim_data.get("munit", 1.6726219e-27))
+    from bo.core.units import UnitSystem
+
+    units = (
+        UnitSystem.normalized_c300_mass_ratio_900()
+        if data.get("units", {}).get("normalized", False)
+        else UnitSystem.si()
+    )
+    munit_val = _parse_munit(sim_data.get("munit", units.munit), units)
     pa_range = tuple(sim_data.get("pa_range", (0.01, 1.0, 0.01)))
     pb_range = tuple(sim_data.get("pb_range", (0.0, 0.0, 1.0)))
     initial_guess = _parse_complex(sim_data.get("wg0", "0+0j"))
-
-    from bo.core.units import UnitSystem
 
     return SimulationConfig(
         B0=sim_data.get("B0", 0.0),
@@ -118,7 +123,7 @@ def load_simulation_config(toml_path: str):
         output_level=sim_data.get("iout", 2),
         savepath=sim_data.get("savepath", "./output/"),
         munit=munit_val,
-        units=UnitSystem.from_current_globals(),
+        units=units,
         normalization_mode=normalization_data.get(
             "mode", sim_data.get("norm_mode", "default")
         ),
@@ -137,11 +142,6 @@ def _load_toml(toml_path: str) -> tuple[dict, Path]:
     with open(path, "rb") as f:
         data = tomllib.load(f)
 
-    units_data = data.get("units", {})
-    if units_data.get("normalized", False):
-        from bo.config.constants import apply_normalized_units
-
-        apply_normalized_units()
     return data, path
 
 
@@ -170,11 +170,9 @@ def _load_species(data: dict, path: Path) -> list[Species]:
     ]
 
 
-def _parse_munit(raw: str | float) -> float:
+def _parse_munit(raw: str | float, units) -> float:
     if isinstance(raw, str):
-        from bo.config import constants as _c
-
-        return {"mp": _c.MP, "me": _c.ME}.get(raw.lower(), _c.MP)
+        return {"mp": units.mp, "me": units.me}.get(raw.lower(), units.mp)
     return raw
 
 

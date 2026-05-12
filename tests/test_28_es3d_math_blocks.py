@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import numpy as np
-from bo.solvers.es3d import _compute_An
-from bo.solvers.es3d_math import (
+from bo.solvers.es3d import (
+    _compute_An,
     es3d_magnetized_response,
     es3d_unmagnetized_response,
 )
@@ -53,7 +53,7 @@ def test_es3d_magnetized_response_matches_legacy_formula():
 
 def test_es3d_compute_an_uses_shared_harmonic_coefficients():
     """ES3D A_n should match the shared EM3D harmonic coefficient provider."""
-    from bo.solvers.em3d_math import bessel_harmonic_coefficients
+    from bo.solvers.em3d import bessel_harmonic_coefficients
 
     legacy = _compute_An(n=1, asab_val=0.33, bs_val=0.0, As_val=1.4, ring_beam=False)
     shared = bessel_harmonic_coefficients(n=1, as_value=0.33, normalization=1.4).An

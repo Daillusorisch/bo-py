@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from bo.core.plasma import LossConeState, PlasmaState
+from bo.core.plasma import DistributionState, PlasmaState
 from bo.core.public_models import Species
 from bo.core.units import UnitSystem
 from bo.public import PlasmaState as PublicPlasmaState
@@ -24,11 +24,6 @@ def test_unit_system_factories_are_value_objects():
 
 
 def test_plasma_state_uses_explicit_unit_system_without_global_mutation():
-    from bo.config import constants
-    from bo.config.constants import reset_to_si
-
-    reset_to_si()
-    before_c2 = constants.C2
     normalized = UnitSystem.normalized_c300_mass_ratio_900()
     plasma = PlasmaState(
         B0=1.0,
@@ -38,7 +33,7 @@ def test_plasma_state_uses_explicit_unit_system_without_global_mutation():
 
     derived = plasma.derive()
 
-    assert constants.C2 == before_c2
+    assert derived.units == normalized
     assert derived.species[0].charge == 1.0
     assert derived.species[0].mass == 1.0
     assert derived.species[0].thermal_parallel == np.sqrt(2.0)
@@ -62,10 +57,10 @@ def test_plasma_state_derives_typed_species_and_normalization():
     assert derived.species[1].gyrofrequency < 0.0
     assert derived.normalization.frequency > 0.0
     assert derived.normalization.wavenumber > 0.0
-    assert derived.losscone_state.legacy["nrsab"].shape == (2,)
-    assert derived.losscone_state.lmdT.shape == (2, 2)
+    assert derived.distribution_state.nrsab.shape == (2,)
+    assert derived.distribution_state.lmdT.shape == (2, 2)
     np.testing.assert_allclose(
-        derived.legacy_species[0]["wps"],
+        derived.solver_species[0].plasma_frequency,
         derived.species[0].plasma_frequency,
     )
 
@@ -74,6 +69,6 @@ def test_core_models_are_publicly_exported():
     assert PublicUnitSystem.si().qe == UnitSystem.si().qe
     assert PublicPlasmaState is PlasmaState
 
-    from bo.core import LossConeState as CoreLossConeState
+    from bo.core import DistributionState as CoreDistributionState
 
-    assert CoreLossConeState is LossConeState
+    assert CoreDistributionState is DistributionState

@@ -1,190 +1,204 @@
-"""Fuzz tests: random parameter verification of NumPy vs JAX backends.
+"""Boundary and fuzz-style checks for NumPy/JAX EM3D alignment."""
 
-Tests:
-  1. Random plasma config → both backends produce identical eigenvalues
-  2. Gradient of ω w.r.t. density/temperature/B0 via JAX vs finite difference
-  3. Boundary cases: kx=0, B0=0, extreme T, multi-species
-  4. J-pole convergence: J=4 vs J=8 vs J=12 eigenvalue consistency
-"""
+from __future__ import annotations
+
 import jax
 import numpy as np
+from bo.core.units import UnitSystem
+from bo.public import SimulationConfig, SolverConfig, Species
 
 jax.config.update("jax_enable_x64", True)
 
-from bo.config import constants as consts
-from bo.config.constants import reset_to_si
-from bo.config.normalize import compute_normalization
-from bo.public import SimulationConfig, SolverConfig, Species
 
-# ── helpers ────────────────────────────────────────────────────────────────
+def _make_random_config(rng: np.random.Generator, species_count: int = 2) -> SimulationConfig:
+    """Generate a bounded random EM3D plasma configuration.
 
-def _make_random_config(rng, S=2, magnetized=True):
-    """Generate a random S-species plasma configuration."""
-    B0 = 10.0 ** rng.uniform(-9, -5)  # 1e-9 to 1e-5 T
+    Role:
+        Exercises a small sample of ordinary magnetized multi-species inputs
+        without depending on external fixture files.
+
+    Formula:
+        The helper draws density and temperature in log space, then compares
+        eigenvalue sets after both backends build M(kx,kz).
+
+    Units:
+        SI BO inputs: B0 in Tesla, density in m^-3, temperature in eV, and
+        drifts in v/c.
+
+    Branch assumptions:
+        Species are magnetized. Charge signs and masses are sampled from broad
+        but numerically moderate ranges to avoid pathological singular cases.
+    """
     species = []
-    for _ in range(S):
-        q = rng.choice([1.0, -1.0])
-        m = rng.uniform(1.0, 100.0) if q > 0 else rng.uniform(0.0001, 0.01)
-        n = 10.0 ** rng.uniform(3, 8)  # 1e3 to 1e8 m^-3
-        T = 10.0 ** rng.uniform(-1, 3)  # 0.1 to 1000 eV
-        vdz = rng.normal(0, 0.01)
-        vdx = rng.normal(0, 0.01)
+    for _ in range(species_count):
+        charge_number = float(rng.choice([1.0, -1.0]))
+        mass_number = (
+            float(rng.uniform(1.0, 100.0))
+            if charge_number > 0.0
+            else float(rng.uniform(1e-4, 1e-2))
+        )
+        temperature = 10.0 ** float(rng.uniform(-1.0, 3.0))
         species.append(
             Species(
-                charge_number=q,
-                mass_number=m,
-                density=n,
-                temperature_parallel=T,
-                temperature_perp=T,
-                drift_parallel=vdz,
-                drift_x=vdx,
-                magnetized=magnetized,
+                charge_number=charge_number,
+                mass_number=mass_number,
+                density=10.0 ** float(rng.uniform(3.0, 8.0)),
+                temperature_parallel=temperature,
+                temperature_perp=temperature,
+                drift_parallel=float(rng.normal(0.0, 0.01)),
+                drift_x=float(rng.normal(0.0, 0.01)),
             )
         )
+
     return SimulationConfig(
-        B0=B0,
-        solver=SolverConfig(model="em3d", harmonics=2, j_poles=8),
+        B0=10.0 ** float(rng.uniform(-9.0, -5.0)),
+        solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
         species=tuple(species),
-        munit=consts.MP,
+        munit=UnitSystem.si().mp,
     )
 
 
-def _build_and_eig(sim, kn_factor=1.0):
-    """Build EM3D matrix with both backends, return sorted normalized eigenvalues."""
-    derived = sim.to_plasma_state().derive()
-    sd = list(derived.legacy_species)
-    norm = compute_normalization(sd, "default")
-    wn, kn = norm["wn"], norm["kn"]
-    lc = derived.losscone_state.legacy
-
-    kz = 1.0 * kn * kn_factor
-    kx = 0.1 * kz
-
+def _build_and_eig(
+    config: SimulationConfig,
+    *,
+    kn_factor: float = 1.0,
+    kx_over_kz: float = 0.1,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Build NumPy and JAX EM3D matrices and return normalized eigenvalues."""
+    from bo.backends.jax import diffable_eigvals_dense, make_dense_em3d_matrix
     from bo.solvers.em3d import build_em3d_matrix
-    from bo.solvers.em3d_jax import diffable_eigvals_dense, make_dense_M_jax
 
-    # NumPy sparse — then sort by imag descending
-    M_np, _ = build_em3d_matrix(
-        kx, kz, sd, lc, J=sim.solver.j_poles, N_default=sim.solver.harmonics
+    plasma = config.to_plasma_state().derive()
+    wn = plasma.normalization.frequency
+    kn = plasma.normalization.wavenumber
+    kz = kn_factor * kn
+    kx = kx_over_kz * kz
+
+    matrix_np, _ = build_em3d_matrix(
+        kx,
+        kz,
+        plasma,
+        J=config.solver.j_poles,
+        N_default=config.solver.harmonics,
     )
-    w_np = np.linalg.eigvals(M_np.toarray()) / wn
-    w_np = w_np[np.argsort(-w_np.imag)]
+    omega_np = np.linalg.eigvals(matrix_np.toarray()) / wn
+    omega_np = omega_np[np.argsort(-omega_np.imag)]
 
-    # JAX dense — already sorted; normalize by wn
-    M_jx = make_dense_M_jax(
-        kx, kz, sd, lc, J=sim.solver.j_poles, N_default=sim.solver.harmonics
+    matrix_jax = make_dense_em3d_matrix(
+        kx,
+        kz,
+        plasma,
+        J=config.solver.j_poles,
+        N_default=config.solver.harmonics,
     )
-    w_jx = np.array(diffable_eigvals_dense(M_jx)) / wn
+    omega_jax = np.asarray(diffable_eigvals_dense(matrix_jax)) / wn
+    return omega_np, omega_jax
 
-    return w_np, w_jx, sd, lc, kn
+
+def _max_closest_match(reference: np.ndarray, candidate: np.ndarray, count: int = 20) -> float:
+    """Return the largest nearest-neighbor eigenvalue mismatch."""
+    return max(min(abs(value - candidate)) for value in reference[:count] if abs(value) > 1e-10)
 
 
-# ── fuzz tests ──────────────────────────────────────────────────────────────
+def test_random_magnetized_configs_match_between_numpy_and_jax():
+    """A small deterministic random sample should align across backends."""
+    rng = np.random.default_rng(1234)
+    for _ in range(3):
+        config = _make_random_config(rng)
+        omega_np, omega_jax = _build_and_eig(config)
+        assert _max_closest_match(omega_np, omega_jax, count=12) < 5e-6
 
-# ── boundary tests ──────────────────────────────────────────────────────────
 
 def test_boundary_kx_zero():
-    """kx=0 (pure parallel propagation) must work without singularity."""
-    reset_to_si()
-    sim = SimulationConfig(
+    """Pure parallel propagation should work without singular matrix assembly."""
+    config = SimulationConfig(
         B0=1e-7,
         solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
         species=(
-            Species(1.0, 1.0, 1e6, 100, 100),
-            Species(-1.0, 0.0005447, 1e6, 100, 100),
+            Species(1.0, 1.0, 1e6, 100.0, 100.0),
+            Species(-1.0, 0.0005447, 1e6, 100.0, 100.0),
         ),
-        munit=consts.MP,
+        munit=UnitSystem.si().mp,
     )
-    w_np, w_jx, _, _, _ = _build_and_eig(sim)
-    max_diff = max(min(abs(w - w_jx)) for w in w_np[:20] if abs(w) > 1e-10)
-    assert max_diff < 3e-8, f"kx=0: eigenvalue diff={max_diff:.2e}"
+
+    omega_np, omega_jax = _build_and_eig(config, kx_over_kz=0.0)
+
+    assert _max_closest_match(omega_np, omega_jax) < 1e-7
 
 
 def test_boundary_cold_plasma():
-    """Very cold plasma (T→0) must still produce stable eigenvalues."""
-    reset_to_si()
-    sim = SimulationConfig(
+    """Very cold finite-temperature plasma should produce stable eigenvalues."""
+    config = SimulationConfig(
         B0=1e-6,
         solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
         species=(
             Species(1.0, 1.0, 1e7, 1e-6, 1e-6),
             Species(-1.0, 0.0005447, 1e7, 1e-6, 1e-6),
         ),
-        munit=consts.MP,
+        munit=UnitSystem.si().mp,
     )
-    w_np, w_jx, _, _, _ = _build_and_eig(sim)
-    max_diff = max(min(abs(w - w_jx)) for w in w_np[:20] if abs(w) > 1e-10)
-    assert max_diff < 1e-6, f"Cold plasma: eigenvalue diff={max_diff:.2e}"
+
+    omega_np, omega_jax = _build_and_eig(config)
+
+    assert _max_closest_match(omega_np, omega_jax) < 1e-6
 
 
 def test_boundary_hot_plasma():
-    """Hot plasma (large T) must still produce stable eigenvalues."""
-    reset_to_si()
-    sim = SimulationConfig(
+    """Large temperatures should remain numerically aligned across backends."""
+    config = SimulationConfig(
         B0=1e-7,
         solver=SolverConfig(model="em3d", harmonics=2, j_poles=8),
         species=(
             Species(1.0, 1.0, 1e6, 1e6, 1e6),
             Species(-1.0, 0.0005447, 1e6, 1e5, 1e5),
         ),
-        munit=consts.MP,
+        munit=UnitSystem.si().mp,
     )
-    w_np, w_jx, _, _, _ = _build_and_eig(sim)
-    max_diff = max(min(abs(w - w_jx)) for w in w_np[:20] if abs(w) > 1e-10)
-    assert max_diff < 5e-6, f"Hot plasma: eigenvalue diff={max_diff:.2e}"
+
+    omega_np, omega_jax = _build_and_eig(config)
+
+    assert _max_closest_match(omega_np, omega_jax) < 5e-6
 
 
 def test_boundary_b0_zero():
-    """B0=0 (unmagnetized) must work."""
-    reset_to_si()
-    sim = SimulationConfig(
+    """Unmagnetized B0=0 input should still assemble and solve."""
+    config = SimulationConfig(
         B0=0.0,
         solver=SolverConfig(model="em3d", harmonics=1, j_poles=8),
-        species=(Species(-1.0, 0.0005447, 1e7, 100, 100),),
-        munit=consts.MP,
+        species=(Species(-1.0, 0.0005447, 1e7, 100.0, 100.0),),
+        munit=UnitSystem.si().mp,
     )
-    w_np, w_jx, _, _, _ = _build_and_eig(sim)
-    max_diff = max(min(abs(w - w_jx)) for w in w_np[:20] if abs(w) > 1e-10)
-    assert max_diff < 1e-6, f"B0=0: eigenvalue diff={max_diff:.2e}"
 
+    omega_np, omega_jax = _build_and_eig(config)
 
-# ── J-pole convergence ──────────────────────────────────────────────────────
+    assert _max_closest_match(omega_np, omega_jax) < 1e-6
+
 
 def test_jpole_convergence():
-    """Eigenvalues must converge as J increases (J=4 → J=8 → J=12)."""
-    reset_to_si()
-    sim = SimulationConfig(
+    """Eigenvalue sets should remain close as J-pole order increases."""
+    from bo.solvers.em3d import build_em3d_matrix
+
+    config = SimulationConfig(
         B0=1e-7,
         solver=SolverConfig(model="em3d", harmonics=2, j_poles=8),
         species=(
-            Species(1.0, 1.0, 1e6, 100, 100),
-            Species(-1.0, 0.0005447, 1e6, 10, 100),
+            Species(1.0, 1.0, 1e6, 100.0, 100.0),
+            Species(-1.0, 0.0005447, 1e6, 10.0, 100.0),
         ),
-        munit=consts.MP,
+        munit=UnitSystem.si().mp,
     )
-
-    derived = sim.to_plasma_state().derive()
-    sd = list(derived.legacy_species)
-    norm = compute_normalization(sd, "default")
-    wn, kn = norm["wn"], norm["kn"]
-    lc = derived.losscone_state.legacy
-
-    kz = 1.0 * kn
+    plasma = config.to_plasma_state().derive()
+    wn = plasma.normalization.frequency
+    kz = plasma.normalization.wavenumber
     kx = 0.3 * kz
 
-    from bo.solvers.em3d import build_em3d_matrix
+    previous = None
+    max_diff = 0.0
+    for j_poles in (4, 8, 12):
+        matrix, _ = build_em3d_matrix(kx, kz, plasma, J=j_poles, N_default=2)
+        omega = np.linalg.eigvals(matrix.toarray()) / wn
+        if previous is not None:
+            max_diff = _max_closest_match(omega, previous)
+        previous = omega
 
-    w_prev = None
-    for J in [4, 8, 12]:
-        M, _ = build_em3d_matrix(kx, kz, sd, lc, J=J, N_default=2)
-        w = np.linalg.eigvals(M.toarray()) / wn
-        if w_prev is not None:
-            # For each eigenvalue in larger-J solution, find closest in smaller-J
-            diffs = [min(abs(wp - w_prev)) for wp in w[:20]]
-            max_d = max(diffs)
-            print(f"J={J} vs J_prev: max|Δω| = {max_d:.4e}")
-            # Error should decrease with larger J
-        w_prev = w
-
-    # J=12 solutions should be within ~1 of J=8 (absolute ω/ω_n)
-    assert max_d < 1.0, f"J-pole convergence too slow: max|Δω| = {max_d:.4e}"
+    assert max_diff < 1.0

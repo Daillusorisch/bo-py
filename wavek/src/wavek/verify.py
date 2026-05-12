@@ -2,7 +2,7 @@
 
 import numpy as np
 import scipy.linalg
-from bo.solvers.em3d_jax import make_dense_M_jax
+from bo.backends.jax import make_dense_em3d_matrix
 
 from wavek.coordinates import bo_kx_kz_from_par_perp
 
@@ -11,8 +11,7 @@ def verify_root(
     k_par: float,
     k_perp: float,
     omega: complex,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     *,
     J: int = 8,
     N_default: int = 1,
@@ -32,8 +31,14 @@ def verify_root(
             all_eigenvalues: list of complex (top 10 by |Im|)
     """
     kx, kz = bo_kx_kz_from_par_perp(k_par, k_perp)
-    M = make_dense_M_jax(kx, kz, species_data, lcone_data,
-                         J=J, N_default=N_default, iem=iem)
+    M = make_dense_em3d_matrix(
+        kx,
+        kz,
+        plasma,
+        J=J,
+        N_default=N_default,
+        iem=iem,
+    )
     M_np = np.asarray(M)
     w = scipy.linalg.eigvals(M_np)
     dists = np.abs(w - omega)
@@ -59,8 +64,7 @@ def verify_forward_backward(
     k_par: float,
     k_perp: float,
     mode: str,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     **kwargs,
 ) -> dict:
     """Full forward-backward verification for a known (k, omega) pair.
@@ -70,14 +74,14 @@ def verify_forward_backward(
     2. Verify: ω is an eigenvalue at k (should pass trivially).
     3. Also report the eigenvalue.
     """
-    from bo.solvers.em3d_jax import tracked_eigval
+    from bo.backends.jax import tracked_eigval
 
     kx, kz = bo_kx_kz_from_par_perp(k_par, k_perp)
-    M = make_dense_M_jax(kx, kz, species_data, lcone_data, **kwargs)
+    M = make_dense_em3d_matrix(kx, kz, plasma, **kwargs)
     w_mode = tracked_eigval(M, mode)
     omega = complex(float(w_mode.real), float(w_mode.imag))
 
-    result = verify_root(k_par, k_perp, omega, species_data, lcone_data, **kwargs)
+    result = verify_root(k_par, k_perp, omega, plasma, **kwargs)
 
     result["mode"] = mode
     result["omega_target"] = omega
@@ -88,8 +92,7 @@ def verify_grid_coverage(
     omega: complex,
     k_par_exact: float,
     k_perp_exact: float,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     *,
     n_k: int = 25,
     n_theta: int = 25,
@@ -114,7 +117,7 @@ def verify_grid_coverage(
     if "iem" not in kwargs:
         kwargs["iem"] = 1
 
-    k_range = compute_k_range(species_data, abs(omega))
+    k_range = compute_k_range(plasma, abs(omega))
     ks, thetas, k_par_perp = make_polar_grid(k_range, abs(omega), n_k, n_theta)
 
     best_score = float("inf")
@@ -132,7 +135,7 @@ def verify_grid_coverage(
                 nearest_dist = dist
 
             kx, kz = bo_kx_kz_from_par_perp(kp, kt)
-            M = make_dense_M_jax(kx, kz, species_data, lcone_data, **kwargs)
+            M = make_dense_em3d_matrix(kx, kz, plasma, **kwargs)
             M_np = np.asarray(M)
             w = scipy.linalg.eigvals(M_np)
             dists = np.abs(w - omega)

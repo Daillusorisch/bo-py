@@ -3,12 +3,12 @@ from conftest import *
 
 
 def test_es1d_beam_growing():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/es1d_beam/parameters.toml", "total_wp")
     ml_k, ml_wr, ml_wi = load_kwout("es1d_beam_kwout.txt")
 
     for i in range(min(5, len(ml_k))):
-        omega = solve_at_point(sim, sd, lc, ml_k[i], kn, wn=wn)
+        omega = solve_at_point(sim, plasma, ml_k[i], kn, wn=wn)
         growing = [w for w in omega if w.imag > 0]
         best, diff = None, float("inf")
         for w in growing:
@@ -21,12 +21,11 @@ def test_es1d_beam_growing():
 
 
 def test_es1d_beam_em3d_backends_match_matlab():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/es1d_beam/parameters.toml", "total_wp")
     assert_kwout_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         wn,
         "es1d_beam_kwout.txt",

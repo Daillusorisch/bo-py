@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import sys
+import types
 from dataclasses import dataclass
 
+from bo.backends.numpy import NumpyBackend
 from bo.core.public_models import SimulationConfig
 from bo.core.runtime import runtime_config
-from bo.core.solve import _build_matrix
+from bo.core.solve import build_solver_matrix
 from bo.core.wave import WaveVector
 
 
@@ -21,40 +24,53 @@ class DispersionOperator:
     config: SimulationConfig
 
 
-class _LegacyModel:
-    """Compatibility wrapper for current BO matrix builders."""
+class _BaseModel:
+    """Base wrapper for current BO matrix builders."""
 
-    name = "legacy"
+    name = "base"
 
-    def __init__(self, config: SimulationConfig) -> None:
+    def __init__(self, config: SimulationConfig | None = None, *, backend=None, options=None) -> None:
         self.config = config
+        self.backend = backend or NumpyBackend()
+        self.options = options
 
-    def build_operator(self, k: WaveVector) -> DispersionOperator:
+    def build_operator(self, plasma_or_k, k: WaveVector | None = None) -> DispersionOperator:
         """Build the operator at one wave vector."""
-        sim = runtime_config(self.config)
-        derived = self.config.to_plasma_state().derive()
-        species_data = list(derived.legacy_species)
-        lcone_data = derived.losscone_state.legacy
-        matrix, mass_matrix = self._build_matrix(sim, species_data, lcone_data, k)
+        if k is None:
+            if self.config is None:
+                raise TypeError("build_operator requires plasma and k when no config was supplied")
+            config = self.config
+            k = plasma_or_k
+            derived = config.to_plasma_state().derive()
+        else:
+            derived = plasma_or_k.derive() if hasattr(plasma_or_k, "derive") else plasma_or_k
+            config = _config_from_derived_plasma(
+                derived,
+                model=self.name,
+                backend=getattr(self.backend, "name", "numpy"),
+                options=self.options,
+            )
+        sim = runtime_config(config)
+        matrix, mass_matrix = self._build_matrix(sim, derived, k)
         return DispersionOperator(
             matrix=matrix,
             mass_matrix=mass_matrix,
             model_name=self.name,
-            backend_name=self.config.solver.backend,
-            config=self.config,
+            backend_name=config.solver.backend,
+            config=config,
         )
 
-    def _build_matrix(self, sim, species_data, lcone_data, k: WaveVector):
-        """Build the compatibility matrix for this model."""
-        return _build_matrix(sim, species_data, lcone_data, k.kx, k.kz)
+    def _build_matrix(self, sim, plasma, k: WaveVector):
+        """Build the solver matrix for this model."""
+        return build_solver_matrix(sim, plasma, k.kx, k.kz)
 
 
-class EM3DModel(_LegacyModel):
-    """Compatibility wrapper for the current EM3D/Darwin matrix builder."""
+class EM3DModel(_BaseModel):
+    """Public wrapper for the current EM3D/Darwin matrix builder."""
 
     name = "em3d"
 
-    def _build_matrix(self, sim, species_data, lcone_data, k: WaveVector):
+    def _build_matrix(self, sim, plasma, k: WaveVector):
         """Build EM3D using the requested matrix backend.
 
         Role:
@@ -73,36 +89,100 @@ class EM3DModel(_LegacyModel):
 
         Branch assumptions:
             JAX backend is implemented for EM3D/Darwin only. ES3D and fluid
-            remain NumPy compatibility wrappers until their JAX matrix builders
-            exist.
+            remain on the NumPy matrix builder until their JAX builders exist.
 
         Reference:
-            ``bo.solvers.em3d.build_em3d_matrix`` and
-            ``bo.solvers.em3d_jax.build_em3d_matrix_jax``.
+            ``bo.solvers.em3d.build_em3d_matrix`` and the JAX backend matrix
+            builder exposed from ``bo.backends.jax``.
         """
-        if sim.model_id in (1, 2) and self.config.solver.backend == "jax":
-            from bo.solvers.em3d_jax import build_em3d_matrix_jax
+        if sim.model_id in (1, 2) and sim.backend == "jax":
+            from bo.backends.jax import build_sparse_em3d_matrix
 
-            return build_em3d_matrix_jax(
+            return build_sparse_em3d_matrix(
                 k.kx,
                 k.kz,
-                species_data,
-                lcone_data,
+                plasma,
                 J=sim.j_poles,
                 N_default=sim.harmonics,
                 iem=sim.model_id,
                 imethod=sim.method,
             )
-        return super()._build_matrix(sim, species_data, lcone_data, k)
+        return super()._build_matrix(sim, plasma, k)
 
 
-class ES3DModel(_LegacyModel):
-    """Compatibility wrapper for the current ES3D matrix builder."""
+class ES3DModel(_BaseModel):
+    """Public wrapper for the current ES3D matrix builder."""
 
     name = "es3d"
 
 
-class FluidModel(_LegacyModel):
-    """Compatibility wrapper for the current fluid matrix builder."""
+class FluidModel(_BaseModel):
+    """Public wrapper for the current fluid matrix builder."""
 
     name = "fluid"
+
+
+@dataclass(frozen=True)
+class EM3DOptions:
+    """Public EM3D model options."""
+
+    j_poles: int = 8
+    harmonics: int = 3
+    method: int = 1
+    formulation: str = "full_em"
+    dense: bool = False
+
+
+@dataclass(frozen=True)
+class ES3DOptions:
+    """Public ES3D model options."""
+
+    j_poles: int = 8
+    harmonics: int = 3
+
+
+@dataclass(frozen=True)
+class FluidOptions:
+    """Public fluid model options."""
+
+    gamma_parallel: float = 3.0
+    gamma_perp: float = 2.0
+
+
+def _config_from_derived_plasma(derived, *, model: str, backend: str, options) -> SimulationConfig:
+    from bo.core.public_models import ScanConfig, SolverConfig
+
+    solver = SolverConfig(
+        model="darwin" if getattr(options, "formulation", "full_em") == "darwin" else model,
+        backend=backend,
+        harmonics=getattr(options, "harmonics", 3),
+        j_poles=getattr(options, "j_poles", 8),
+        method=getattr(options, "method", 1),
+    )
+    return SimulationConfig(
+        B0=derived.B0,
+        species=tuple(item.base for item in derived.species),
+        solver=solver,
+        scan=ScanConfig(),
+        output_level=0,
+        units=derived.units,
+        normalization_mode=derived.normalization.mode,
+        ion_species_indices=derived.normalization.ion_species_indices,
+        gamma_parallel=getattr(options, "gamma_parallel", 1.0),
+        gamma_perp=getattr(options, "gamma_perp", 1.0),
+    )
+
+
+def _register_public_submodules() -> None:
+    for suffix, names in {
+        "em3d": ("EM3DModel", "EM3DOptions"),
+        "es3d": ("ES3DModel", "ES3DOptions"),
+        "fluid": ("FluidModel", "FluidOptions"),
+    }.items():
+        module = types.ModuleType(f"{__name__}.{suffix}")
+        for name in names:
+            setattr(module, name, globals()[name])
+        sys.modules[module.__name__] = module
+
+
+_register_public_submodules()

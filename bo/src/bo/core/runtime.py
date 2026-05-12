@@ -36,6 +36,7 @@ class RuntimeConfig:
     """
 
     model_id: int
+    backend: str
     sparse_mode: int
     B0: float
     savepath: str
@@ -57,7 +58,8 @@ class RuntimeConfig:
 def runtime_config(config: SimulationConfig) -> RuntimeConfig:
     """Create backend runtime controls from public simulation config."""
     return RuntimeConfig(
-        model_id=config.solver.legacy_iem(),
+        model_id=config.solver.model_id(),
+        backend=config.solver.backend,
         sparse_mode=config.sparse_mode,
         B0=config.B0,
         savepath=config.savepath,

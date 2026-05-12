@@ -13,13 +13,12 @@ Mirrors bo_knwn.m from MATLAB. Supports multiple normalization modes:
 import numpy as np
 from numpy import sqrt
 
-from bo.config import constants
-
 
 def compute_normalization(
     species_computed: list[dict],
     norm_mode: str = "default",
     ion_species_indices: list[int] | None = None,
+    c2: float | None = None,
 ) -> dict:
     """Compute normalized frequency wn and wavenumber kn.
 
@@ -33,6 +32,12 @@ def compute_normalization(
     """
     if len(species_computed) == 0:
         return {"wn": 1.0, "kn": 1.0}
+    if c2 is None:
+        c2 = species_computed[0].get("units_c2")
+    if c2 is None:
+        from bo.core.units import UnitSystem
+
+        c2 = UnitSystem.si().c2
 
     s0 = species_computed[0]
     wcs1 = abs(s0["wcs"])
@@ -58,14 +63,14 @@ def compute_normalization(
         ld_total = 1.0 / sqrt(np.sum(1.0 / lds**2))
         kn = 1.0 / ld_total
     elif norm_mode == "wc_kn":
-        kn = wcs1 / sqrt(constants.C2)
+        kn = wcs1 / sqrt(c2)
     elif norm_mode == "wpi_kn":
         if ion_species_indices is None:
             ion_species_indices = [0]
         wps_ions = np.array([species_computed[i]["wps"] for i in ion_species_indices])
         wpi = sqrt(np.sum(wps_ions**2))
-        kn = wpi / sqrt(constants.C2)
+        kn = wpi / sqrt(c2)
     else:
-        kn = wps1 / sqrt(constants.C2)
+        kn = wps1 / sqrt(c2)
 
     return {"wn": wn, "kn": kn}

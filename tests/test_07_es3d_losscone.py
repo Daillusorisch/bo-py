@@ -3,12 +3,11 @@ from conftest import *
 
 
 def test_es3d_losscone():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/es3d_losscone/parameters.toml", "lambdaD1")
     assert_kwout_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         wn,
         "es3d_losscone_kwout.txt",

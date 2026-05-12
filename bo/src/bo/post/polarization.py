@@ -7,14 +7,12 @@ mirroring MATLAB bo_kernel.m lines 145-365.
 
 import numpy as np
 
-from bo.config import constants
-
 
 def compute_polarization(
     V: np.ndarray,
     kx: float,
     kz: float,
-    species_data: list[dict],
+    solver_species,
     Ns_list: np.ndarray,
     J: int,
     S: int,
@@ -30,7 +28,7 @@ def compute_polarization(
     Args:
         V: Full eigenvector (length NN).
         kx, kz: Wavenumber components.
-        species_data: List of species computed dicts.
+        solver_species: Sequence of typed derived solver species.
         Ns_list: Number of harmonic terms per species.
         J: J-pole order.
         S: Number of species.
@@ -45,6 +43,7 @@ def compute_polarization(
             Pola: numpy array of shape (npolaf + 3 + npolas*S,) with all quantities
             dns, dvsx, dvsy, dvsz: per-species density/velocity perturbations
     """
+    units = _units_from_species(solver_species)
     NN = len(V)
     dEB = V[NN - 6 : NN]
 
@@ -79,13 +78,13 @@ def compute_polarization(
     dEys = dEy * np.conj(dEy)
     dEzs = dEz * np.conj(dEz)
     dEs = dExs + dEys + dEzs
-    dUE = 0.5 * dEs * constants.EPSILON0 * 0.5
+    dUE = 0.5 * dEs * units["epsilon0"] * 0.5
 
     dBxs = dBx * np.conj(dBx)
     dBys = dBy * np.conj(dBy)
     dBzs = dBz * np.conj(dBz)
     dBs = dBxs + dBys + dBzs
-    dUB = 0.5 * dBs / constants.MU0 * 0.5
+    dUB = 0.5 * dBs / units["mu0"] * 0.5
 
     # k·E and k×E fractions
     kdotdEs = (kx * dEx + kz * dEz) * np.conj(kx * dEx + kz * dEz)
@@ -135,18 +134,19 @@ def compute_polarization(
             idx_z_end = idx_x_end + 2 * SNJ1
 
             # For now, use simplified version - sum over the range
-            dJsx[s] = -np.sum(dV[idx_x : idx_x_end + 1]) * (1j * constants.EPSILON0)
-            dJsy[s] = -np.sum(dV[idx_y : idx_y_end + 1]) * (1j * constants.EPSILON0)
-            dJsz[s] = -np.sum(dV[idx_z : idx_z_end + 1]) * (1j * constants.EPSILON0)
+            dJsx[s] = -np.sum(dV[idx_x : idx_x_end + 1]) * (1j * units["epsilon0"])
+            dJsy[s] = -np.sum(dV[idx_y : idx_y_end + 1]) * (1j * units["epsilon0"])
+            dJsz[s] = -np.sum(dV[idx_z : idx_z_end + 1]) * (1j * units["epsilon0"])
 
         # dns, dvs from dJs
         for s in range(S):
             wd = omega if omega is not None else 1.0
-            qs_SI = species_data[s]["qs_SI"]
-            ns0 = species_data[s]["ns"]
-            vdsx_si = species_data[s]["vdsx_SI"]
-            vdsy_si = species_data[s]["vdsy_SI"]
-            vdsz_si = species_data[s]["vdsz_SI"]
+            sp = solver_species[s]
+            qs_SI = sp.charge
+            ns0 = sp.density
+            vdsx_si = sp.drift_x * np.sqrt(sp.units_c2)
+            vdsy_si = sp.drift_y * np.sqrt(sp.units_c2)
+            vdsz_si = sp.drift_parallel * np.sqrt(sp.units_c2)
 
             tmps = (kx * dJsx[s] + kz * dJsz[s]) / wd
             dns[s] = tmps / qs_SI
@@ -165,11 +165,12 @@ def compute_polarization(
             dvsz[s] = dV[4 * s + 3]
 
         for s in range(S):
-            qs_SI = species_data[s]["qs_SI"]
-            ns0 = species_data[s]["ns"]
-            vdsx_si = species_data[s]["vdsx_SI"]
-            vdsy_si = species_data[s]["vdsy_SI"]
-            vdsz_si = species_data[s]["vdsz_SI"]
+            sp = solver_species[s]
+            qs_SI = sp.charge
+            ns0 = sp.density
+            vdsx_si = sp.drift_x * np.sqrt(sp.units_c2)
+            vdsy_si = sp.drift_y * np.sqrt(sp.units_c2)
+            vdsz_si = sp.drift_parallel * np.sqrt(sp.units_c2)
             dJsx[s] = qs_SI * (dns[s] * vdsx_si + ns0 * dvsx[s])
             dJsy[s] = qs_SI * (dns[s] * vdsy_si + ns0 * dvsy[s])
             dJsz[s] = qs_SI * (dns[s] * vdsz_si + ns0 * dvsz[s])
@@ -213,3 +214,13 @@ def compute_polarization(
     }
 
     return result
+
+
+def _units_from_species(solver_species) -> dict[str, float]:
+    if solver_species:
+        first = solver_species[0]
+        return {"epsilon0": first.units_epsilon0, "mu0": first.units_mu0}
+    from bo.core.units import UnitSystem
+
+    units = UnitSystem.si()
+    return {"epsilon0": units.epsilon0, "mu0": units.mu0}

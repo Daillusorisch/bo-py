@@ -1,56 +1,43 @@
+"""Reproduce the Jin et al. 2024 ApJ 975, 159 dispersion example.
+
+The example is intentionally built on the typed BO configuration/plasma models
+instead of the old MATLAB-shaped solver dictionaries.  The paper's Table 1
+multi-component plasma is converted to a ``SimulationConfig``, then to a
+``DerivedPlasma`` consumed directly by the EM3D NumPy or JAX backend.
 """
-Reproduce Jin et al. 2024 (ApJ 975, 159): 30 s waves upstream of Martian bow shock.
 
-Reference: Jin, T., Ni, B., Fu, S., et al. 2024, ApJ, 975, 159
-DOI: 10.3847/1538-4357/ad7b34
-
-Method (follows paper exactly):
-  - Bi-Maxwellian VDF fits from Table 1 (4 H+ + 5 e- components)
-  - PDRK kinetic dispersion solver: J=8, N=3, full EM (iem=1)
-  - Normalization: omega by proton gyrofrequency ω_cp, k by k_n = ω_pi/c₀
-  - Wave normal angle θ = 30° (from wavelet analysis)
-
-Performance optimizations (no physics changes):
-  1. scipy.sparse.linalg.eigs with sigma-shift near origin → targets
-     low-frequency proton-scale modes, skipping high-freq electron modes
-  2. Pre-compute k_par/k_perp projection once per k, no redundant trig
-  3. CSR sparse matrix → fast Arnoldi iteration (only k × matrix-vector products)
-"""
+from __future__ import annotations
 
 from dataclasses import replace
 
 import numpy as np
 import scipy.sparse.linalg
-from bo.config import constants as consts
-from bo.config.constants import reset_to_si
 from bo.core.public_models import ScanConfig, SimulationConfig, SolverConfig, Species
+from bo.core.units import UnitSystem
 from numpy import sqrt
 
-QE = consts.QE
-ME = consts.ME
-MP = consts.MP
-C = sqrt(consts.C2)
-EPS0 = consts.EPSILON0
+UNITS = UnitSystem.si()
+QE = UNITS.qe
+ME = UNITS.me
+MP = UNITS.mp
+C = sqrt(UNITS.c2)
+EPS0 = UNITS.epsilon0
 
-
-# ══════════════════════════════════════════════════════════════════════
-# Unit conversion helpers
-# ══════════════════════════════════════════════════════════════════════
 
 def _vt_to_T(vt_ms: float, mass_kg: float) -> float:
-    """Thermal speed vt = sqrt(2kT/m) → temperature in eV."""
+    """Convert thermal speed to eV using vt = sqrt(2 e T / m)."""
     return mass_kg * vt_ms**2 / (2.0 * QE)
 
+
 def _n_si(n_cm3: float) -> float:
+    """Convert number density from cm^-3 to m^-3."""
     return n_cm3 * 1e6
 
+
 def _vdc(v_kms: float) -> float:
+    """Convert km/s to the BO drift convention v/c."""
     return v_kms * 1e3 / C
 
-
-# ══════════════════════════════════════════════════════════════════════
-# Paper Table 1 parameters → bo species_data
-# ══════════════════════════════════════════════════════════════════════
 
 def build_table1_config(
     B0_T: float,
@@ -60,25 +47,23 @@ def build_table1_config(
     """Build a public BO config from Jin 2024 Table 1.
 
     Role:
-        Represents the paper's fitted multi-component plasma as the same
-        Pythonic ``SimulationConfig`` type used by the public BO entry points.
+        Represents the fitted proton/electron populations as the public typed
+        configuration consumed by BO.
 
     Formula:
-        Table columns N0, vt_perp, vt_parallel, vd_perp, vd_parallel are
-        converted to BO inputs:
+        Table values are converted as
 
             n[m^-3] = N0[cm^-3] * 1e6
-            T[eV] = m * vt^2 / (2 e)
-            v_d/c0 = vd[km/s] * 1e3 / c0.
+            T[eV] = m vt^2 / (2 e)
+            v_d/c = vd[km/s] * 1e3 / c.
 
     Units:
-        B0 is Tesla, densities are SI m^-3 in the resulting config,
-        temperatures are eV, and drifts use the current BO v/c convention.
+        ``B0_T`` is Tesla. Density, temperature, and drift values in the
+        returned config follow the active SI ``UnitSystem``.
 
     Branch assumptions:
-        All Table 1 populations are magnetized bi-Maxwellian components with
-        no loss-cone correction: alpha=1 and Delta=1. If requested, electron
-        densities are scaled to enforce charge neutrality.
+        All Table 1 components are magnetized bi-Maxwellian distributions with
+        alpha=1 and Delta=1. Optional neutrality rescales electron density only.
 
     Reference:
         Jin et al. 2024 ApJ 975, 159, Table 1.
@@ -99,56 +84,57 @@ def build_table1_config(
 
 
 def _build_table1_species(enforce_neutrality: bool = False) -> tuple[Species, ...]:
-    """Build public species input rows from Jin 2024 Table 1."""
-    species_list = []
+    """Build typed public species rows from Jin 2024 Table 1."""
+    species_list: list[Species] = []
 
-    # H+ (4 components) — each as separate Species
-    _hp = [
-        (0.60,  20.0,   20.0,   458.0,   93.0),
-        (1.50,  10.1,   10.0,   0.0175,  -2.38),
-        (0.90,  77.7,   87.4,   0.0412,  -4.22),
-        (0.346, 999.0,  895.0,  0.376,   -55.7),
+    proton_rows = [
+        (0.60, 20.0, 20.0, 458.0, 93.0),
+        (1.50, 10.1, 10.0, 0.0175, -2.38),
+        (0.90, 77.7, 87.4, 0.0412, -4.22),
+        (0.346, 999.0, 895.0, 0.376, -55.7),
     ]
-    for n_cm3, vtp, vt, vdp, vd in _hp:
-        species_list.append(Species(
-            charge_number=1.0,
-            mass_number=1.0,
-            density=_n_si(n_cm3),
-            temperature_parallel=_vt_to_T(vt * 1e3, MP),
-            temperature_perp=_vt_to_T(vtp * 1e3, MP),
-            drift_parallel=_vdc(vd),
-            ring_drift=_vdc(vdp),
-        ))
+    for n_cm3, vtp, vt, vdp, vd in proton_rows:
+        species_list.append(
+            Species(
+                charge_number=1.0,
+                mass_number=1.0,
+                density=_n_si(n_cm3),
+                temperature_parallel=_vt_to_T(vt * 1e3, MP),
+                temperature_perp=_vt_to_T(vtp * 1e3, MP),
+                drift_parallel=_vdc(vd),
+                ring_drift=_vdc(vdp),
+            )
+        )
 
-    # e- (5 components)
-    _me_ratio = ME / MP
-    _el = [
-        (3.59,  2.16,   2.21,   0.0367,  92.1),
-        (0.535, 9.81,   12.7,   576.0,   -125.0),
-        (0.0315,49.6,   72.1,   1143.0,  -1014.0),
-        (0.0099,631.0,  7384.0, 13922.0, 19998.0),
-        (0.0043,9970.0, 4857.0, 18953.0, 16026.0),
+    electron_mass_ratio = ME / MP
+    electron_rows = [
+        (3.59, 2.16, 2.21, 0.0367, 92.1),
+        (0.535, 9.81, 12.7, 576.0, -125.0),
+        (0.0315, 49.6, 72.1, 1143.0, -1014.0),
+        (0.0099, 631.0, 7384.0, 13922.0, 19998.0),
+        (0.0043, 9970.0, 4857.0, 18953.0, 16026.0),
     ]
-    for n_cm3, vtp, vt, vdp, vd in _el:
-        species_list.append(Species(
-            charge_number=-1.0,
-            mass_number=_me_ratio,
-            density=_n_si(n_cm3),
-            temperature_parallel=_vt_to_T(vt * 1e3, ME),
-            temperature_perp=_vt_to_T(vtp * 1e3, ME),
-            drift_parallel=_vdc(vd),
-            ring_drift=_vdc(vdp),
-        ))
+    for n_cm3, vtp, vt, vdp, vd in electron_rows:
+        species_list.append(
+            Species(
+                charge_number=-1.0,
+                mass_number=electron_mass_ratio,
+                density=_n_si(n_cm3),
+                temperature_parallel=_vt_to_T(vt * 1e3, ME),
+                temperature_perp=_vt_to_T(vtp * 1e3, ME),
+                drift_parallel=_vdc(vd),
+                ring_drift=_vdc(vdp),
+            )
+        )
 
-    # Enforce charge neutrality: scale electron densities
     if enforce_neutrality:
-        n_hp = sum(sp.density for sp in species_list if sp.charge_number > 0)
-        n_el = sum(sp.density for sp in species_list if sp.charge_number < 0)
-        if abs(n_hp - n_el) > 1e-10 * n_hp:
-            scale = n_hp / n_el if n_el > 0 else 1.0
+        n_proton = sum(sp.density for sp in species_list if sp.charge_number > 0.0)
+        n_electron = sum(sp.density for sp in species_list if sp.charge_number < 0.0)
+        if n_electron > 0.0 and abs(n_proton - n_electron) > 1e-10 * n_proton:
+            scale = n_proton / n_electron
             species_list = [
                 replace(sp, density=sp.density * scale)
-                if sp.charge_number < 0
+                if sp.charge_number < 0.0
                 else sp
                 for sp in species_list
             ]
@@ -156,100 +142,142 @@ def _build_table1_species(enforce_neutrality: bool = False) -> tuple[Species, ..
     return tuple(species_list)
 
 
-def build_table1_species(B0_T: float, enforce_neutrality: bool = False) -> tuple[list, dict, float, float]:
-    """Build sd, lc from paper Table 1 (23:03-23:08).
+def build_table1_plasma(
+    B0_T: float,
+    enforce_neutrality: bool = False,
+    backend: str = "numpy",
+):
+    """Return ``(DerivedPlasma, omega_cp, k_n)`` for the Jin 2024 setup.
 
-    Table columns: N0 (cm^-3), vt_perp (km/s), vt_par (km/s),
-                   vd_perp (km/s), vd_par (km/s).
+    Role:
+        Provides the typed plasma and paper-axis normalizations used by tests,
+        plotting scripts, and the example's main calculation.
 
-    If enforce_neutrality, scales electron densities so total
-    electron charge equals total proton charge (paper's multi-component
-    fits don't guarantee charge neutrality).
+    Formula:
+        The frequency axis uses the first proton component gyrofrequency,
+
+            omega_cp = |q_p B0 / m_p|,
+
+        and the wavenumber axis uses the first proton component inertial scale,
+
+            k_n = omega_pi / c,
+            omega_pi = sqrt(n_p e^2 / (epsilon0 m_p)).
+
+    Units:
+        ``omega_cp`` is rad/s and ``k_n`` is rad/m.
+
+    Branch assumptions:
+        The first proton row is the incident solar-wind proton component used by
+        the paper's axis normalization.
     """
-    config = build_table1_config(B0_T, enforce_neutrality=enforce_neutrality)
-    derived = config.to_plasma_state().derive()
-    sd = list(derived.legacy_species)
-    lc = derived.losscone_state.legacy
-
-    # Normalization: paper uses ω_cp (proton gyrofreq) and k_n = ω_pi / c₀
-    hp_w = [s["wcs"] for s in sd if s["qs"] > 0]
-    wn_r = abs(hp_w[0]) if hp_w else abs(sd[0]["wcs"])
-    hp_n = [s["ns"] for s in sd if s["qs"] > 0]
-    # Normalize with the incident solar-wind proton component from Table 1.
-    # Summing all fitted H+ components shifts the paper's k/k_n axis.
-    n_norm = hp_n[0]
-    wpi = sqrt(n_norm * QE**2 / (EPS0 * MP))
-    kn = wpi / C
-    return sd, lc, wn_r, kn
+    config = build_table1_config(B0_T, enforce_neutrality=enforce_neutrality, backend=backend)
+    plasma = config.to_plasma_state().derive()
+    protons = [sp for sp in plasma.solver_species if sp.charge_number > 0.0]
+    reference = protons[0] if protons else plasma.solver_species[0]
+    omega_cp = abs(reference.gyrofrequency)
+    omega_pi = sqrt(reference.density * QE**2 / (EPS0 * MP))
+    return plasma, omega_cp, omega_pi / C
 
 
-# ══════════════════════════════════════════════════════════════════════
-# Fast dispersion computation with sparse eigenvalue solver
-# ══════════════════════════════════════════════════════════════════════
+def _find_growing_mode(
+    kpar: float,
+    kperp: float,
+    plasma,
+    J: int,
+    N: int,
+    imethod: int,
+    backend: str = "numpy",
+) -> tuple[float, float]:
+    """Return the real frequency and growth rate of the growing low-frequency mode.
 
-def _find_growing_mode(kpar: float, kperp: float, sd, lc,
-                       J: int, N: int, imethod: int,
-                       backend: str = "numpy") -> tuple[float, float]:
-    """Return (ω_r, ω_i) of the fast-magnetosonic-like growing mode.
+    Role:
+        Selects the fast-magnetosonic-like growing mode used for Figure 3(c).
 
-    Strategy for multi-timescale plasma (electron + ion modes):
-      1. sigma-shift near 0 to get eigenvalues in the low-frequency region
-      2. Compute k=30 eigenvalues, filter for proton-scale modes (|ω_r| < 5 ω_cp)
-      3. Among growing modes (Im > 0) with |ω_r| > 0, pick the one with
-         largest Im — this is the most unstable proton-scale mode.
+    Formula:
+        Builds the EM3D operator M(k_perp,k_parallel) and solves
 
-    The paper's 30-s wave is identified as fast magnetosonic with growth
-    driven by the ion beam instability.
+            omega x = M x.
+
+        Candidate modes are filtered by |Re(omega)| < 3 rad/s and Im(omega)>0;
+        the returned mode maximizes Im(omega) in that filtered set.
+
+    Units:
+        ``kpar`` and ``kperp`` are rad/m. Returned frequencies are rad/s.
+
+    Branch assumptions:
+        The sparse shift ``sigma=1j`` targets proton-scale modes while avoiding
+        high-frequency electron branches.
     """
     if backend == "jax":
-        from bo.solvers.em3d_jax import build_em3d_matrix_jax as build_matrix
+        from bo.backends.jax import build_sparse_em3d_matrix as build_matrix
     elif backend == "numpy":
         from bo.solvers.em3d import build_em3d_matrix as build_matrix
     else:
         raise ValueError(f"Unknown backend: {backend}")
 
-    # BO uses (kx, kz) where x is perpendicular and z is parallel to B0.
-    M_csr, _ = build_matrix(
-        kperp, kpar, sd, lc, J=J, N_default=N, iem=1, imethod=imethod
+    matrix, mass_matrix = build_matrix(
+        kperp,
+        kpar,
+        plasma,
+        J=J,
+        N_default=N,
+        iem=1,
+        imethod=imethod,
     )
 
-    # sigma ≈ 0: shift-invert to find eigenvalues nearest to origin.
-    # The proton gyrofrequency is ~0.623 rad/s, so sigma at ~0.01 rad/s
-    # centers search on the ion-scale modes.
-    # sigma ~ ω_cp: shift-invert to find eigenvalues in the proton
-    # frequency range.  Too small (<< ω_cp) misses the growing mode;
-    # too large pulls in high-freq electron modes.
-    sigma = 1.0j
     try:
-        w, _ = scipy.sparse.linalg.eigs(M_csr, k=20, sigma=sigma,
-                                        maxiter=300, tol=1e-4)
+        omega, _ = scipy.sparse.linalg.eigs(
+            matrix,
+            M=mass_matrix,
+            k=20,
+            sigma=1.0j,
+            maxiter=300,
+            tol=1e-4,
+        )
     except Exception:
-        w = np.linalg.eigvals(M_csr.toarray())
+        omega = np.linalg.eigvals(matrix.toarray())
 
-    # Filter: keep only proton-scale modes (|ω_r| < 5 ω_cp ≈ 3 rad/s)
-    mask_lf = np.abs(w.real) < 3.0
-    # Among those, find growing modes (Im > small threshold)
-    mask_grow = w.imag > 1e-10
-    mask = mask_lf & mask_grow
-
-    if np.any(mask):
-        w_filtered = w[mask]
-    elif np.any(mask_lf):
-        # No growing modes — return the least damped low-freq mode
-        w_filtered = w[mask_lf]
+    low_frequency = np.abs(omega.real) < 3.0
+    growing = omega.imag > 1e-10
+    if np.any(low_frequency & growing):
+        candidates = omega[low_frequency & growing]
+    elif np.any(low_frequency):
+        candidates = omega[low_frequency]
     else:
-        w_filtered = w
+        candidates = omega
 
-    idx = np.argmax(w_filtered.imag)
-    return float(w_filtered[idx].real), float(w_filtered[idx].imag)
+    mode = candidates[np.argmax(candidates.imag)]
+    return float(mode.real), float(mode.imag)
 
 
-def compute_dispersion(sd, lc, k_values, theta_deg,
-                       J=8, N=3, imethod=1, backend: str = "numpy"):
-    """Compute ω_r(k), ω_i(k) for growing mode at fixed wave normal angle.
+def compute_dispersion(
+    plasma,
+    k_values,
+    theta_deg,
+    J=8,
+    N=3,
+    imethod=1,
+    backend: str = "numpy",
+):
+    """Compute the growing mode dispersion at a fixed wave normal angle.
 
-    Optimization: pre-compute trigonometric factors, iterate only over |k|.
-    Avoids repeated trig calls and uses sparse eigs for each k point.
+    Role:
+        Produces omega_r(k) and omega_i(k) arrays for Figure 3(c)-style plots.
+
+    Formula:
+        For each |k|,
+
+            k_parallel = |k| cos(theta)
+            k_perp     = |k| sin(theta),
+
+        then ``_find_growing_mode`` selects the most unstable proton-scale mode.
+
+    Units:
+        ``k_values`` are rad/m. Outputs are rad/s.
+
+    Branch assumptions:
+        Mode selection is local at each k point; it does not trace a branch by
+        eigenvector continuity.
     """
     theta_rad = np.radians(theta_deg)
     cos_t = np.cos(theta_rad)
@@ -257,98 +285,83 @@ def compute_dispersion(sd, lc, k_values, theta_deg,
 
     omega_r = np.empty(len(k_values))
     omega_i = np.empty(len(k_values))
-
-    for i, k in enumerate(k_values):
-        kpar = float(k * cos_t)
-        kperp = float(k * sin_t)
-        wr, wi = _find_growing_mode(kpar, kperp, sd, lc, J, N, imethod, backend=backend)
-        omega_r[i] = wr
-        omega_i[i] = wi
-
+    for i, k_value in enumerate(k_values):
+        kpar = float(k_value * cos_t)
+        kperp = float(k_value * sin_t)
+        omega_r[i], omega_i[i] = _find_growing_mode(
+            kpar,
+            kperp,
+            plasma,
+            J,
+            N,
+            imethod,
+            backend=backend,
+        )
     return omega_r, omega_i
 
 
-# ══════════════════════════════════════════════════════════════════════
-# Main: reproduce Figure 3(c)
-# ══════════════════════════════════════════════════════════════════════
-
-def main():
-    reset_to_si()
-
-    title = "Jin et al. 2024 — Dispersion Relation Reproduction"
+def main() -> None:
+    """Run the Jin 2024 Figure 3(c) reproduction and save a PNG."""
+    title = "Jin et al. 2024 dispersion relation reproduction"
     print("=" * 60)
     print(title)
     print("=" * 60)
 
-    # Paper |B| varies 5-8 nT. B0=8nT gives wr/wcp~0.156 at annotation point.
-    B0 = 6.5e-9  # T
+    B0 = 6.5e-9
     theta_deg = 30.0
-    # N=3, imethod=1 matches PDRK standard and our working config
-    N_default = 3
+    harmonics = 3
     imethod = 1
-    config = build_table1_config(B0)
-    derived = config.to_plasma_state().derive()
-    sd = list(derived.legacy_species)
-    lc = derived.losscone_state.legacy
-    # Paper Figure 3(c) normalizes by proton gyrofrequency and by the
-    # incident-solar-wind proton inertial scale, not by BO's default total
-    # normalization. Keep this explicit so the plotted axes match the paper.
-    _, _, wn_rads, kn_radpm = build_table1_species(B0)
+    plasma, omega_cp, k_n = build_table1_plasma(B0)
 
     print("\nConfiguration:")
-    print(f"  B0 = {B0*1e9:.1f} nT")
-    print(f"  Proton gyrofrequency f_cp = {wn_rads/(2*np.pi):.4f} Hz")
-    print(f"    (ω_cp = {wn_rads:.4f} rad/s)")
-    print(f"  Proton inertial length 1/k_n = {1/kn_radpm/1e3:.1f} km")
-    print(f"    (k_n = {kn_radpm:.6e} rad/m)")
-    for i, s in enumerate(sd):
-        typ = "H+" if s["qs"] > 0 else "e-"
-        print(f"  Species {i} ({typ}): n={s['ns']*1e-6:.4f}/cm3, "
-              f"T∥={s['Tzs']:.3f}eV, T⊥={s['Tps']:.3f}eV, "
-              f"vd∥={s['vdsz']:.4f}c, vd⊥/c={s['vdsr']:.4f}")
+    print(f"  B0 = {B0 * 1e9:.1f} nT")
+    print(f"  proton gyrofrequency f_cp = {omega_cp / (2 * np.pi):.4f} Hz")
+    print(f"  omega_cp = {omega_cp:.4f} rad/s")
+    print(f"  proton inertial length 1/k_n = {1 / k_n / 1e3:.1f} km")
+    print(f"  k_n = {k_n:.6e} rad/m")
+    for i, sp in enumerate(plasma.solver_species):
+        species_name = "H+" if sp.charge_number > 0.0 else "e-"
+        print(
+            f"  Species {i} ({species_name}): "
+            f"n={sp.density * 1e-6:.4f}/cm3, "
+            f"Tpar={sp.temperature_parallel:.3f} eV, "
+            f"Tperp={sp.temperature_perp:.3f} eV, "
+            f"vpar={sp.drift_parallel:.4f} c, "
+            f"vring={sp.ring_drift:.4f} c"
+        )
 
-    # Dispersion at θ = 25° — paper's observed wave normal angle is ~30°
     k_norm = np.linspace(0.03, 0.50, 20)
-    k_si = k_norm * kn_radpm
+    k_si = k_norm * k_n
 
-    print(f"\nComputing dispersion at θ = {theta_deg}° ...")
-    print(f"  {len(k_si)} k points, N={N_default}, J=8, imethod={imethod}")
-    print("  Using scipy sparse eigs (sigma-shift near 0, k=20)")
+    print(f"\nComputing dispersion at theta={theta_deg:.0f} deg")
+    omega_r, omega_i = compute_dispersion(
+        plasma,
+        k_si,
+        theta_deg,
+        J=8,
+        N=harmonics,
+        imethod=imethod,
+    )
+    wr_n = omega_r / omega_cp
+    wi_n = omega_i / omega_cp
 
-    omega_r, omega_i = compute_dispersion(sd, lc, k_si, theta_deg,
-                                          J=8, N=N_default, imethod=imethod)
+    idx = int(np.argmin(np.abs(k_norm - 0.19)))
+    idx_max = int(np.argmax(wi_n))
+    print("\nResults normalized by omega_cp and k_n:")
+    print(f"  omega_r/omega_cp: [{wr_n.min():.4f}, {wr_n.max():.4f}]")
+    print(f"  omega_i/omega_cp: [{wi_n.min():.4e}, {wi_n.max():.4e}]")
+    print(f"  near k/k_n={k_norm[idx]:.2f}: wr={wr_n[idx]:.4f}, wi={wi_n[idx]:.4e}")
+    print(f"  peak growth at k/k_n={k_norm[idx_max]:.3f}: wi={wi_n[idx_max]:.4e}")
 
-    # Normalize
-    wr_n = omega_r / wn_rads
-    wi_n = omega_i / wn_rads
-
-    # Report results alongside paper expectations
-    print("\nResults (normalized by w_cp, k_n = w_pi/c0):")
-    print(f"  ω_r/ω_cp: [{wr_n.min():.4f}, {wr_n.max():.4f}]")
-    print(f"  ω_i/ω_cp: [{wi_n.min():.4e}, {wi_n.max():.4e}]")
-
-    # Paper Figure 3(c) annotation: at k/k_n ~ 0.19, w_r/w_cp ~ 0.15
-    idx = np.argmin(np.abs(k_norm - 0.19))
-    print(f"\n  At k/k_n ~ {k_norm[idx]:.2f} (paper: ~0.19):")
-    print(f"    ω_r/ω_cp = {wr_n[idx]:.4f}  (paper: ~0.15)")
-    print(f"    ω_i/ω_cp = {wi_n[idx]:.4e}  (paper: growth > 0)")
-
-    idx_max = np.argmax(wi_n)
-    print(f"\n  Peak growth at k/k_n ~ {k_norm[idx_max]:.3f}:")
-    print(f"    ω_r/ω_cp = {wr_n[idx_max]:.4f}")
-    print(f"    ω_i/ω_cp = {wi_n[idx_max]:.4e}")
-
-    # Plot
-    import matplotlib
-    matplotlib.use("Agg")
     import os
 
+    import matplotlib
+
+    matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-
     ax1.plot(k_norm, wr_n, "b-", lw=1.5)
-    ax1.axhline(y=wr_n[idx], color="gray", ls=":", alpha=0.5)
     ax1.axvline(x=0.19, color="gray", ls=":", alpha=0.5)
     ax1.scatter([0.19], [wr_n[idx]], color="red", s=60, zorder=5)
     ax1.set_xlabel(r"$k / k_n$  $(k_n = \omega_{pi} / c_0)$")
@@ -357,7 +370,7 @@ def main():
     ax1.grid(True, alpha=0.3)
 
     ax2.plot(k_norm, wi_n, "m-", lw=1.5)
-    ax2.axhline(y=0, color="gray", ls="--", alpha=0.5)
+    ax2.axhline(y=0.0, color="gray", ls="--", alpha=0.5)
     ax2.scatter([0.19], [wi_n[idx]], color="red", s=60, zorder=5)
     ax2.set_xlabel(r"$k / k_n$  $(k_n = \omega_{pi} / c_0)$")
     ax2.set_ylabel(r"$\omega_i / \omega_{cp}$")
@@ -371,7 +384,7 @@ def main():
     os.makedirs(outdir, exist_ok=True)
     fpath = os.path.join(outdir, "jin2024_fig3c_reproduction.png")
     fig.savefig(fpath, dpi=200, bbox_inches="tight")
-    plt.close()
+    plt.close(fig)
     print(f"\nPlot saved: {fpath}")
 
 

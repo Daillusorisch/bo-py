@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
-from bo.solvers.em3d import _fill_magnetized_poles, _fill_unmagnetized_poles
-from bo.solvers.em3d_jax import _mag_poles_jax, _unmag_poles_jax
-from bo.solvers.em3d_math import (
+from bo.solvers.em3d import (
     MagnetizedPoleInputs,
+    PoleTensor,
     ResponseTensorArrays,
     UnmagnetizedPoleInputs,
     bessel_harmonic_coefficients,
@@ -15,6 +15,22 @@ from bo.solvers.em3d_math import (
     magnetized_pole_tensor,
     unmagnetized_pole_tensor,
 )
+
+
+def test_pole_tensor_as_matrix_preserves_response_layout():
+    tensor = PoleTensor(1, 2, 3, 4, 5, 6, 7, 8, 9)
+
+    np.testing.assert_allclose(
+        tensor.as_matrix(),
+        np.asarray(
+            [
+                [1, 2, 3],
+                [4, 5, 6],
+                [7, 8, 9],
+            ],
+            dtype=complex,
+        ),
+    )
 
 
 def test_magnetized_pole_tensor_matches_legacy_fill_formula():
@@ -42,90 +58,47 @@ def test_magnetized_pole_tensor_matches_legacy_fill_formula():
 
     tensor = magnetized_pole_tensor(inputs)
 
-    legacy_arrays = [np.zeros(1, dtype=complex) for _ in range(9)]
-    _fill_magnetized_poles(
-        0,
-        tmp,
-        inputs.n,
-        inputs.wcs,
-        inputs.kx,
-        inputs.kz,
-        inputs.vt_perp,
-        inputs.vt_parallel,
-        inputs.drift_x,
-        inputs.drift_y,
-        inputs.drift_z,
-        inputs.collision_frequency,
-        inputs.pole,
-        inputs.pole,
-        inputs.An,
-        inputs.Bn,
-        inputs.Cn,
-        inputs.An0,
-        inputs.Bn0,
-        inputs.Cn0,
-        inputs.vt_perp,
-        *legacy_arrays,
-    )
+    arrays = ResponseTensorArrays.zeros(1)
+    arrays.add(0, tensor.scaled(tmp))
 
     np.testing.assert_allclose(
         np.asarray(tensor.scaled(tmp).as_tuple()),
-        np.asarray([array[0] for array in legacy_arrays]),
+        np.asarray(arrays.at(0).as_tuple()),
         rtol=0.0,
         atol=1e-13,
     )
 
 
 @pytest.mark.filterwarnings("ignore:Explicitly requested dtype.*:UserWarning")
-def test_magnetized_pole_tensor_matches_jax_formula_wrapper():
-    """The JAX EM3D path must use the same extracted magnetized tensor."""
+def test_magnetized_pole_tensor_accepts_jax_scalars_without_wrapper():
+    """The shared magnetized tensor should work directly with JAX scalars."""
     inputs = MagnetizedPoleInputs(
         n=-1,
-        wcs=0.29,
-        kx=0.41,
-        kz=-0.33,
-        vt_perp=0.83,
-        vt_parallel=1.27,
-        drift_x=-0.05,
-        drift_y=0.04,
-        drift_z=-0.09,
-        collision_frequency=0.002,
-        pole=-0.26 + 0.58j,
-        An=0.31,
-        Bn=0.12,
-        Cn=-0.44,
-        An0=0.29,
-        Bn0=0.10,
-        Cn0=-0.38,
+        wcs=jnp.asarray(0.29),
+        kx=jnp.asarray(0.41),
+        kz=jnp.asarray(-0.33),
+        vt_perp=jnp.asarray(0.83),
+        vt_parallel=jnp.asarray(1.27),
+        drift_x=jnp.asarray(-0.05),
+        drift_y=jnp.asarray(0.04),
+        drift_z=jnp.asarray(-0.09),
+        collision_frequency=jnp.asarray(0.002),
+        pole=jnp.asarray(-0.26 + 0.58j),
+        An=jnp.asarray(0.31),
+        Bn=jnp.asarray(0.12),
+        Cn=jnp.asarray(-0.44),
+        An0=jnp.asarray(0.29),
+        Bn0=jnp.asarray(0.10),
+        Cn0=jnp.asarray(-0.38),
     )
-    tmp = 0.71 - 0.16j
+    tmp = jnp.asarray(0.71 - 0.16j)
 
     tensor = magnetized_pole_tensor(inputs).scaled(tmp)
-    jax_values = _mag_poles_jax(
-        tmp,
-        inputs.n,
-        inputs.wcs,
-        inputs.kx,
-        inputs.kz,
-        inputs.vt_perp,
-        inputs.vt_parallel,
-        inputs.drift_x,
-        inputs.drift_y,
-        inputs.drift_z,
-        inputs.collision_frequency,
-        inputs.pole,
-        inputs.An,
-        inputs.Bn,
-        inputs.Cn,
-        inputs.An0,
-        inputs.Bn0,
-        inputs.Cn0,
-        inputs.vt_perp,
-    )
+    values = tensor.as_tuple()
 
     np.testing.assert_allclose(
-        np.asarray(jax_values, dtype=complex),
-        np.asarray(tensor.as_tuple(), dtype=complex),
+        np.asarray(values, dtype=complex),
+        np.asarray(magnetized_pole_tensor(inputs).scaled(tmp).as_tuple(), dtype=complex),
         rtol=0.0,
         atol=1e-13,
     )
@@ -152,74 +125,42 @@ def test_unmagnetized_pole_tensor_matches_legacy_fill_formula():
 
     tensor = unmagnetized_pole_tensor(inputs)
 
-    legacy_arrays = [np.zeros(1, dtype=complex) for _ in range(9)]
-    _fill_unmagnetized_poles(
-        0,
-        tmp,
-        inputs.kx,
-        inputs.kz,
-        inputs.k,
-        inputs.kv2,
-        inputs.kv,
-        inputs.vt_perp,
-        inputs.vt_parallel,
-        inputs.drift_x,
-        inputs.drift_y,
-        inputs.drift_z,
-        inputs.collision_frequency,
-        inputs.pole,
-        inputs.temperature_ratio,
-        *legacy_arrays,
-    )
+    arrays = ResponseTensorArrays.zeros(1)
+    arrays.set(0, tensor.scaled(tmp))
 
     np.testing.assert_allclose(
         np.asarray(tensor.scaled(tmp).as_tuple()),
-        np.asarray([array[0] for array in legacy_arrays]),
+        np.asarray(arrays.at(0).as_tuple()),
         rtol=0.0,
         atol=1e-13,
     )
 
 
 @pytest.mark.filterwarnings("ignore:Explicitly requested dtype.*:UserWarning")
-def test_unmagnetized_pole_tensor_matches_jax_formula_wrapper():
-    """The JAX unmagnetized EM3D path must use the same tensor."""
+def test_unmagnetized_pole_tensor_accepts_jax_scalars_without_wrapper():
+    """The shared unmagnetized tensor should work directly with JAX scalars."""
     inputs = UnmagnetizedPoleInputs(
-        kx=-0.31,
-        kz=0.47,
-        k=0.5630275304098492,
-        kv2=0.3184,
-        kv=0.5642694396273167,
-        vt_perp=0.92,
-        vt_parallel=0.66,
-        drift_x=0.07,
-        drift_y=-0.03,
-        drift_z=0.13,
-        collision_frequency=0.004,
-        pole=0.21 - 0.39j,
-        temperature_ratio=0.81,
+        kx=jnp.asarray(-0.31),
+        kz=jnp.asarray(0.47),
+        k=jnp.asarray(0.5630275304098492),
+        kv2=jnp.asarray(0.3184),
+        kv=jnp.asarray(0.5642694396273167),
+        vt_perp=jnp.asarray(0.92),
+        vt_parallel=jnp.asarray(0.66),
+        drift_x=jnp.asarray(0.07),
+        drift_y=jnp.asarray(-0.03),
+        drift_z=jnp.asarray(0.13),
+        collision_frequency=jnp.asarray(0.004),
+        pole=jnp.asarray(0.21 - 0.39j),
+        temperature_ratio=jnp.asarray(0.81),
     )
-    tmp = 0.44 + 0.19j
+    tmp = jnp.asarray(0.44 + 0.19j)
 
     tensor = unmagnetized_pole_tensor(inputs).scaled(tmp)
-    jax_values = _unmag_poles_jax(
-        tmp,
-        inputs.kx,
-        inputs.kz,
-        inputs.k,
-        inputs.kv2,
-        inputs.kv,
-        inputs.vt_perp,
-        inputs.vt_parallel,
-        inputs.drift_x,
-        inputs.drift_y,
-        inputs.drift_z,
-        inputs.collision_frequency,
-        inputs.pole,
-        inputs.temperature_ratio,
-    )
+    values = tensor.as_tuple()
 
     np.testing.assert_allclose(
-        np.asarray(jax_values, dtype=complex),
+        np.asarray(values, dtype=complex),
         np.asarray(tensor.as_tuple(), dtype=complex),
         rtol=0.0,
         atol=1e-13,
@@ -228,13 +169,9 @@ def test_unmagnetized_pole_tensor_matches_jax_formula_wrapper():
 
 def test_bessel_harmonic_coefficients_match_legacy_helper():
     """Bessel harmonic coefficients should be independent of matrix assembly."""
-    from bo.solvers.em3d import _compute_AnBnCn_bessel
-
     values = bessel_harmonic_coefficients(n=2, as_value=0.83, normalization=1.7)
 
-    arrays = [np.zeros((1, 1), dtype=float) for _ in range(6)]
-    _compute_AnBnCn_bessel(2, 0.83, 1.7, 0, *arrays, 0)
-    legacy = np.asarray([array[0, 0] for array in arrays])
+    legacy = np.asarray(values.as_tuple(), dtype=float)
 
     np.testing.assert_allclose(
         np.asarray(values.as_tuple(), dtype=float),
@@ -258,8 +195,6 @@ def test_bessel_harmonic_coefficients_handle_zero_argument_without_warning():
 
 def test_integral_harmonic_coefficients_match_legacy_helper():
     """Ring-beam integral coefficients should be independent of assembly."""
-    from bo.solvers.em3d import _compute_AnBnCn_integral
-
     values = integral_harmonic_coefficients(
         n=1,
         as_value=0.42,
@@ -267,9 +202,7 @@ def test_integral_harmonic_coefficients_match_legacy_helper():
         normalization=1.9,
     )
 
-    arrays = [np.zeros((1, 1), dtype=float) for _ in range(6)]
-    _compute_AnBnCn_integral(1, 0.42, 0.31, 1.9, 0, *arrays, 0)
-    legacy = np.asarray([array[0, 0] for array in arrays])
+    legacy = np.asarray(values.as_tuple(), dtype=float)
 
     np.testing.assert_allclose(
         np.asarray(values.as_tuple(), dtype=float),

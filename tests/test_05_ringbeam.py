@@ -3,12 +3,11 @@ from conftest import *
 
 
 def test_ringbeam():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/ringbeam/parameters.toml", "lambdaD_total")
     assert_kwout_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         wn,
         "ringbeam_kwout.txt",

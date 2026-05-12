@@ -3,12 +3,11 @@ from conftest import *
 
 
 def test_loss_cone_mirror():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/loss_cone_mirror/parameters.toml")
     assert_kwout_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         wn,
         "loss_cone_kwout.txt",

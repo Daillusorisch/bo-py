@@ -60,11 +60,10 @@ def main():
     output.mkdir(exist_ok=True)
 
     jin = _load_python_example()
-    species_data, losscone_data, wn, kn = jin.build_table1_species(6.5e-9)
+    plasma, wn, kn = jin.build_table1_plasma(6.5e-9)
     k_norm = np.linspace(0.03, 0.50, 20)
     omega_r, omega_i = jin.compute_dispersion(
-        species_data,
-        losscone_data,
+        plasma,
         k_norm * kn,
         theta_deg=30.0,
         J=8,
@@ -75,8 +74,7 @@ def main():
     py_wr = omega_r / wn
     py_wi = omega_i / wn
     jax_omega_r, jax_omega_i = jin.compute_dispersion(
-        species_data,
-        losscone_data,
+        plasma,
         k_norm * kn,
         theta_deg=30.0,
         J=8,

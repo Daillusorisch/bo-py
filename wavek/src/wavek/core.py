@@ -8,7 +8,7 @@ import numpy as np
 
 jax.config.update("jax_enable_x64", True)
 
-from bo.solvers.em3d_jax import eigval_by_matching, make_dense_M_jax
+from bo.backends.jax import eigval_by_matching, make_dense_em3d_matrix
 
 from wavek.coordinates import bo_kx_kz_from_par_perp
 from wavek.grid import compute_k_range, make_polar_grid
@@ -27,8 +27,7 @@ class SeedPoint:
 
 def scan_grid(
     omega_obs: complex,
-    species_data: list[dict],
-    lcone_data: dict,
+    plasma,
     *,
     n_k: int = 25,
     n_theta: int = 25,
@@ -51,7 +50,7 @@ def scan_grid(
         seeds: list of SeedPoint local minima
     """
     if k_range is None:
-        k_range = compute_k_range(species_data, abs(omega_obs))
+        k_range = compute_k_range(plasma, abs(omega_obs))
 
     ks, thetas, k_par_perp = make_polar_grid(
         k_range, abs(omega_obs), n_k, n_theta, theta_range
@@ -68,8 +67,14 @@ def scan_grid(
             kperp = float(k_par_perp[i, j, 1])
             kx, kz = bo_kx_kz_from_par_perp(kpar, kperp)
 
-            M = make_dense_M_jax(kx, kz, species_data, lcone_data,
-                                 J=J, N_default=N_default, iem=iem)
+            M = make_dense_em3d_matrix(
+                kx,
+                kz,
+                plasma,
+                J=J,
+                N_default=N_default,
+                iem=iem,
+            )
             w = eigval_by_matching(M, omega_re, omega_im)
             scores[i, j] = float(jnp.abs(w - omega_obs) ** 2)
 

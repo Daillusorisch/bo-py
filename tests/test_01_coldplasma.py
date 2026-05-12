@@ -13,12 +13,11 @@ from conftest import *
 
 def test_coldplasma_rwave_cutoff():
     """Verify R-wave cutoff frequency at k/kn=0.01 (first MATLAB point)."""
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/coldplasma/parameters.toml")
     assert_kwout_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         wn,
         "coldplasma_kwout.txt",

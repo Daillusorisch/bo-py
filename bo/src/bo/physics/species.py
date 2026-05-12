@@ -10,8 +10,6 @@ Reference: bo_initialize.m lines 50-136
 import numpy as np
 from numpy import sqrt
 
-from bo.config import constants
-
 
 def compute_species(
     species_list,
@@ -34,11 +32,15 @@ def compute_species(
             betasz, betasp, cAs, rhoms, Psz, Psp
             lmdT (Tzs / Tps)
     """
-    c2 = constants.C2 if units is None else units.c2
-    epsilon0 = constants.EPSILON0 if units is None else units.epsilon0
-    mu0 = constants.MU0 if units is None else units.mu0
-    kB = constants.KB if units is None else units.kB
-    qe = constants.QE if units is None else units.qe
+    if units is None:
+        from bo.core.units import UnitSystem
+
+        units = UnitSystem.si()
+    c2 = units.c2
+    epsilon0 = units.epsilon0
+    mu0 = units.mu0
+    kB = units.kB
+    qe = units.qe
     S = len(species_list)
     # Arrays
     qs = np.zeros(S, dtype=float)
@@ -147,6 +149,11 @@ def compute_species(
                 "Psz": Psz[s],
                 "Psp": Psp[s],
                 "lmdT": lmdT[s],
+                "units_c2": c2,
+                "units_epsilon0": epsilon0,
+                "units_mu0": mu0,
+                "units_kB": kB,
+                "units_qe": qe,
             }
         )
 

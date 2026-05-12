@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from bo.solvers.fluid_math import FluidSpeciesBlockInputs, fluid_species_block
+from bo.solvers.fluid import FluidSpeciesBlockInputs, fluid_species_block
 
 
 def test_fluid_species_block_matches_legacy_entries():

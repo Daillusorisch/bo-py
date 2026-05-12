@@ -3,20 +3,18 @@ import os
 
 import numpy as np
 import pytest
-from bo.config.constants import reset_to_si
-from bo.config.normalize import compute_normalization
+from bo.backends.jax import build_sparse_em3d_matrix
 from bo.core.runtime import runtime_config
 from bo.eigensolve import EigenSolveOptions, ScipyEigenSolver
 from bo.public import EM3DModel, ES3DModel, FluidModel, SolverConfig, load_simulation_config
-from bo.solvers.em3d_jax import build_em3d_matrix_jax
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
 
 
 @pytest.fixture(autouse=True)
 def reset_constants():
-    """Reset physical constants to SI before each test."""
-    reset_to_si()
+    """Compatibility fixture kept for tests that relied on SI defaults."""
+    yield
 
 
 def load_kwout(filename):
@@ -40,8 +38,7 @@ def load_mat_eigenvalues(filename):
 
 def solve_at_point(
     sim,
-    species_data,
-    lc,
+    plasma,
     k_norm,
     kn,
     theta_deg=0,
@@ -53,7 +50,7 @@ def solve_at_point(
     Returns complex eigenvalues normalized by wn.
     """
     if wn is None:
-        wn = compute_normalization(species_data, "default")["wn"]
+        wn = plasma.normalization.frequency
     theta_rad = theta_deg * np.pi / 180.0
     kz = np.cos(theta_rad) * k_norm * kn
     kx = np.sin(theta_rad) * k_norm * kn
@@ -67,11 +64,10 @@ def solve_at_point(
         config = _with_solver(config, iem=iem, backend=backend)
 
     if backend == "jax" and iem in (1, 2):
-        M, MB = build_em3d_matrix_jax(
+        M, MB = build_sparse_em3d_matrix(
             kx,
             kz,
-            species_data,
-            lc,
+            plasma,
             J=config.solver.j_poles,
             N_default=config.solver.harmonics,
             iem=iem,
@@ -142,8 +138,7 @@ def find_best_match(omega_norm, target_wr, target_wi=0.0, use_imag=False):
 
 def assert_kwout_backend_alignment(
     sim,
-    species_data,
-    lc,
+    plasma,
     kn,
     wn,
     fixture_name,
@@ -166,8 +161,7 @@ def assert_kwout_backend_alignment(
         for backend in backends:
             omega = solve_at_point(
                 sim,
-                species_data,
-                lc,
+                plasma,
                 matlab_k[idx],
                 kn,
                 theta_deg=theta_deg,
@@ -205,8 +199,7 @@ def assert_kwout_backend_alignment(
 
 def assert_mat_eigenvalue_backend_alignment(
     sim,
-    species_data,
-    lc,
+    plasma,
     kn,
     fixture_name,
     k_norm,
@@ -226,8 +219,7 @@ def assert_mat_eigenvalue_backend_alignment(
     for backend in backends:
         omega = solve_at_point(
             sim,
-            species_data,
-            lc,
+            plasma,
             k_norm,
             kn,
             theta_deg=theta_deg,
@@ -258,8 +250,7 @@ def assert_mat_eigenvalue_backend_alignment(
 
 def assert_growing_mode_backend_alignment(
     sim,
-    species_data,
-    lc,
+    plasma,
     kn,
     k_norm,
     theta_deg,
@@ -276,8 +267,7 @@ def assert_growing_mode_backend_alignment(
     for backend in backends:
         omega = solve_at_point(
             sim,
-            species_data,
-            lc,
+            plasma,
             k_norm,
             kn,
             theta_deg=theta_deg,
@@ -303,9 +293,9 @@ def assert_growing_mode_backend_alignment(
         )
 
 
-def build_species_lc(config_path, norm_mode="default", ion_indices=None,
-                     iem_override=None):
-    """Load config, compute species, loss cone. Returns (sim, sd, lc, wn, kn)."""
+def build_plasma_setup(config_path, norm_mode="default", ion_indices=None,
+                       iem_override=None):
+    """Load config and return typed plasma setup for verification tests."""
     config = load_simulation_config(config_path)
     if iem_override is not None:
         config = _with_solver(config, iem=iem_override, backend=config.solver.backend)
@@ -322,20 +312,27 @@ def build_species_lc(config_path, norm_mode="default", ion_indices=None,
             normalization_mode=norm_mode,
             ion_species_indices=tuple(ion_indices) if ion_indices is not None else None,
         )
-    derived = config.to_plasma_state().derive()
-    sd = list(derived.legacy_species)
-    norm = compute_normalization(sd, norm_mode, ion_species_indices=ion_indices)
-    wn, kn = norm["wn"], norm["kn"]
-    lc = derived.losscone_state.legacy
+    plasma = config.to_plasma_state().derive()
+    wn, kn = plasma.normalization.frequency, plasma.normalization.wavenumber
 
-    return config, sd, lc, wn, kn
+    return config, plasma, wn, kn
 
 
 def derived_setup_from_config(config_path, norm_mode="default", ion_indices=None):
-    """Load a public config and return derived compatibility arrays for tests."""
-    config, sd, lc, wn, kn = build_species_lc(
+    """Load a public config and return typed derived plasma for tests."""
+    config, plasma, wn, kn = build_plasma_setup(
         config_path,
         norm_mode=norm_mode,
         ion_indices=ion_indices,
     )
-    return config, sd, lc, wn, kn
+    return config, plasma, wn, kn
+
+
+def plasma_setup_from_config(config_path, norm_mode="default", ion_indices=None):
+    """Load a public config and return typed derived plasma plus normalization."""
+    config, plasma, wn, kn = build_plasma_setup(
+        config_path,
+        norm_mode=norm_mode,
+        ion_indices=ion_indices,
+    )
+    return config, plasma, wn, kn

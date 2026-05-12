@@ -25,6 +25,7 @@ class ScanResult:
     """Collection of selected modes along a scan."""
 
     points: tuple[ScanPoint, ...]
+    normalization: object | None = None
 
     def arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return k magnitude, real omega, and imaginary omega arrays."""
@@ -49,6 +50,8 @@ class DispersionScanner:
 
     def scan_magnitude(
         self,
+        plasma=None,
+        *,
         k_values: Sequence[float],
         theta_deg: float,
         selector: Callable[[EigenResult], Mode],
@@ -57,6 +60,8 @@ class DispersionScanner:
         points = []
         for k_value in k_values:
             k = WaveVector.from_magnitude_angle(float(k_value), theta_deg)
-            result = self.eigensolver.solve(self.model.build_operator(k))
+            operator = self.model.build_operator(plasma, k) if plasma is not None else self.model.build_operator(k)
+            result = self.eigensolver.solve(operator)
             points.append(ScanPoint(k=k, mode=selector(result)))
-        return ScanResult(points=tuple(points))
+        normalization = getattr(plasma, "normalization", None)
+        return ScanResult(points=tuple(points), normalization=normalization)

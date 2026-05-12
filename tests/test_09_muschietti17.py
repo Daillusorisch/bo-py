@@ -3,7 +3,7 @@ from conftest import *
 
 
 def test_muschietti17_eigenvalue_match():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/Muschietti17/parameters.toml",
         "wpi_kn",
         ion_indices=[0, 1],
@@ -11,8 +11,7 @@ def test_muschietti17_eigenvalue_match():
 
     assert_mat_eigenvalue_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         "muschietti17_ref.mat",
         k_norm=10.0,
@@ -24,7 +23,7 @@ def test_muschietti17_eigenvalue_match():
 
 
 def test_muschietti17_growing_mode():
-    sim, sd, lc, wn, kn = build_species_lc(
+    sim, plasma, wn, kn = build_plasma_setup(
         "examples/Muschietti17/parameters.toml",
         "wpi_kn",
         ion_indices=[0, 1],
@@ -32,8 +31,7 @@ def test_muschietti17_growing_mode():
 
     assert_growing_mode_backend_alignment(
         sim,
-        sd,
-        lc,
+        plasma,
         kn,
         k_norm=10.0,
         theta_deg=50,
