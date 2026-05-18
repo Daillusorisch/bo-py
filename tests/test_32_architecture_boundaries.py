@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 
 def test_dispersion_layer_does_not_import_em3d_jax_modules_directly():
     """EM3D backend choice should be hidden behind backend-owned functions."""
@@ -25,6 +27,7 @@ def test_wavek_runtime_does_not_import_em3d_jax_modules_directly():
         assert "bo.solvers.em3d_dense_jax" not in source
 
 
+@pytest.mark.backend("jax")
 def test_jax_sparse_backend_uses_shared_em3d_builder():
     """JAX sparse should not duplicate EM3D species/harmonic assembly loops."""
     source = Path("bo/src/bo/backends/jax_em3d_sparse.py").read_text(encoding="utf-8")
@@ -49,6 +52,7 @@ def test_fluid_species_field_couplings_use_block_assignment():
     assert "_set_species_field_blocks(" in source
 
 
+@pytest.mark.backend("jax")
 def test_jax_backend_does_not_keep_pure_pole_formula_wrappers():
     """JAX backend math should keep JAX-specific formulas, not generic forwarding."""
     source = Path("bo/src/bo/backends/jax_em3d_math.py").read_text(encoding="utf-8")

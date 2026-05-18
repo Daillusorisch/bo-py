@@ -5,8 +5,7 @@ import pytest
 from bo.core.units import UnitSystem
 from conftest import derived_setup_from_config
 
-jax = pytest.importorskip("jax")
-jax.config.update("jax_enable_x64", True)
+pytestmark = pytest.mark.backend("jax")
 
 
 @pytest.fixture
@@ -18,6 +17,9 @@ def coldplasma_setup():
 
 def test_jax_full_matrix_matches_numpy(coldplasma_setup):
     """Full matrix from JAX must match NumPy element by element."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+
     plasma, kn = coldplasma_setup
     kx = 1e-30
     kz = 0.5 * kn
@@ -44,6 +46,9 @@ def test_jax_full_matrix_matches_numpy(coldplasma_setup):
 
 def test_jax_eigenvalues_match_numpy(coldplasma_setup):
     """Eigenvalues from JAX matrix must match NumPy."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+
     plasma, kn = coldplasma_setup
     kx = 1e-30
     kz = 0.5 * kn
@@ -67,6 +72,9 @@ def test_jax_eigenvalues_match_numpy(coldplasma_setup):
 
 def test_jax_an_bn_cn():
     """An, Bn, Cn from JAX must match NumPy."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+
     import scipy.special
     from bo.backends.jax_em3d_math import an_bn_cn
 

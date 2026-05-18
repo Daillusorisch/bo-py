@@ -5,6 +5,7 @@ members = ["bo", "wavek"]
 testpaths = ["tests"]
 markers = [
     "slow: tests that intentionally run heavier numerical scans",
+    "backend(name): tests or test portions that require a specific backend",
 ]
 
 [dependency-groups]

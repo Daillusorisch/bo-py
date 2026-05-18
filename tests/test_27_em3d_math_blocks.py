@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import jax.numpy as jnp
 import numpy as np
 import pytest
 from bo.solvers.em3d import (
@@ -70,8 +69,11 @@ def test_magnetized_pole_tensor_matches_legacy_fill_formula():
 
 
 @pytest.mark.filterwarnings("ignore:Explicitly requested dtype.*:UserWarning")
+@pytest.mark.backend("jax")
 def test_magnetized_pole_tensor_accepts_jax_scalars_without_wrapper():
     """The shared magnetized tensor should work directly with JAX scalars."""
+    import jax.numpy as jnp
+
     inputs = MagnetizedPoleInputs(
         n=-1,
         wcs=jnp.asarray(0.29),
@@ -137,8 +139,11 @@ def test_unmagnetized_pole_tensor_matches_legacy_fill_formula():
 
 
 @pytest.mark.filterwarnings("ignore:Explicitly requested dtype.*:UserWarning")
+@pytest.mark.backend("jax")
 def test_unmagnetized_pole_tensor_accepts_jax_scalars_without_wrapper():
     """The shared unmagnetized tensor should work directly with JAX scalars."""
+    import jax.numpy as jnp
+
     inputs = UnmagnetizedPoleInputs(
         kx=jnp.asarray(-0.31),
         kz=jnp.asarray(0.47),

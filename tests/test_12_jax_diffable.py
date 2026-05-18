@@ -1,11 +1,9 @@
 """Precise eigenvalue gradient test via implicit function theorem."""
 
-import jax
-import jax.numpy as jnp
 import pytest
 from conftest import plasma_setup_from_config
 
-jax.config.update("jax_enable_x64", True)
+pytestmark = pytest.mark.backend("jax")
 
 
 @pytest.fixture
@@ -19,6 +17,10 @@ def setup():
 
 def test_jvp_matches_fd_identity(setup):
     """JVP for dM=I must give dlambda=1."""
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
     plasma, kn = setup
     from bo.backends.jax import diffable_eigvals_dense, make_dense_em3d_matrix
 
@@ -44,6 +46,10 @@ def test_jvp_matches_fd_identity(setup):
 
 def test_bessel_gradient_jax():
     """JAX Bessel I_n gradient must match analytical I_n'."""
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
     from bo.backends.jax_special import modified_bessel_i
     from scipy.special import iv
 

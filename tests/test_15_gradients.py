@@ -2,12 +2,10 @@
 
 from dataclasses import replace
 
-import jax
-import jax.numpy as jnp
 import pytest
 from conftest import plasma_setup_from_config
 
-jax.config.update("jax_enable_x64", True)
+pytestmark = pytest.mark.backend("jax")
 
 
 @pytest.fixture
@@ -27,6 +25,10 @@ def _replace_solver_species(plasma, index: int, **changes):
 
 def test_gradient_wps_growing_mode(setup_es1d):
     """Gradient of growing mode's growth rate w.r.t. plasma frequency."""
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
     plasma, kn = setup_es1d
     from bo.backends.jax import make_dense_em3d_matrix, tracked_eigval
 
@@ -54,6 +56,10 @@ def test_gradient_wps_growing_mode(setup_es1d):
 
 def test_gradient_vtz_real_mode(setup_es1d):
     """Gradient of the growing mode's growth rate w.r.t. thermal velocity."""
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
     plasma, kn = setup_es1d
     from bo.backends.jax import make_dense_em3d_matrix, tracked_eigval
 

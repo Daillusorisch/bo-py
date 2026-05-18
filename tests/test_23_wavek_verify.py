@@ -2,8 +2,9 @@
 
 import numpy as np
 import pytest
-from bo.backends.jax import make_dense_em3d_matrix, tracked_eigval
 from conftest import derived_setup_from_config
+
+pytestmark = pytest.mark.backend("jax")
 
 
 @pytest.fixture
@@ -17,6 +18,7 @@ def es1d_setup():
 
 def test_verify_root_forward(es1d_setup):
     """Forward k -> omega, then verify omega is an eigenvalue at the same k."""
+    from bo.backends.jax import make_dense_em3d_matrix, tracked_eigval
     from wavek.verify import verify_root
 
     plasma, kn = es1d_setup
@@ -36,6 +38,7 @@ def test_verify_root_forward(es1d_setup):
 @pytest.mark.slow
 def test_verify_grid_covers_root(es1d_setup):
     """Verify the log-polar grid has at least one point near the exact root."""
+    from bo.backends.jax import make_dense_em3d_matrix, tracked_eigval
     from wavek.verify import verify_grid_coverage
 
     plasma, kn = es1d_setup
@@ -65,6 +68,7 @@ def test_verify_grid_covers_root(es1d_setup):
 
 def test_verify_classifier_consistency(es1d_setup):
     """Classifier returns a non-unknown branch at nearby k values."""
+    from bo.backends.jax import make_dense_em3d_matrix, tracked_eigval
     from wavek.classify import classify, extract_polarization
 
     plasma, kn = es1d_setup

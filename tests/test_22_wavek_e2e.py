@@ -1,8 +1,9 @@
 """End-to-end tests for WaveK typed plasma entry points."""
 
 import pytest
-from bo.backends.jax import make_dense_em3d_matrix, tracked_eigval
 from conftest import derived_setup_from_config
+
+pytestmark = pytest.mark.backend("jax")
 
 
 def _build_es1d_setup():
@@ -21,6 +22,7 @@ def _build_es1d_setup():
 )
 def test_refine_root_converges():
     """Gradient descent from a small offset reduces the loss significantly."""
+    from bo.backends.jax import make_dense_em3d_matrix, tracked_eigval
     from wavek.core import SeedPoint
     from wavek.refine import refine_root
 
@@ -61,6 +63,7 @@ def test_refine_root_converges():
 
 def test_classify_whistler():
     """A known whistler-like mode should receive a stable branch label."""
+    from bo.backends.jax import make_dense_em3d_matrix, tracked_eigval
     from wavek.classify import classify, extract_polarization
 
     plasma, kn = _build_es1d_setup()

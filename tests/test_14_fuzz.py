@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import jax
 import numpy as np
+import pytest
 from bo.core.units import UnitSystem
 from bo.public import SimulationConfig, SolverConfig, Species
 
-jax.config.update("jax_enable_x64", True)
+pytestmark = pytest.mark.backend("jax")
 
 
 def _make_random_config(rng: np.random.Generator, species_count: int = 2) -> SimulationConfig:
@@ -65,6 +65,9 @@ def _build_and_eig(
     kx_over_kz: float = 0.1,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Build NumPy and JAX EM3D matrices and return normalized eigenvalues."""
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
     from bo.backends.jax import diffable_eigvals_dense, make_dense_em3d_matrix
     from bo.solvers.em3d import build_em3d_matrix
 

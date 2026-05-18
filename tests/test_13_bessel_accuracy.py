@@ -1,13 +1,16 @@
 """Exhaustive JAX vs scipy Bessel I_n accuracy test."""
-import jax
-import jax.numpy as jnp
+import pytest
 from scipy.special import iv
 
-jax.config.update("jax_enable_x64", True)
+pytestmark = pytest.mark.backend("jax")
 
 
 def test_bessel_accuracy():
     """JAX bessel_i_jax must match scipy.special.iv to < 1e-12."""
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
     from bo.backends.jax_special import modified_bessel_i
 
     max_err = 0.0
@@ -36,6 +39,10 @@ def test_bessel_accuracy():
 
 def test_bessel_gradient_accuracy():
     """dI_n/dx must match scipy I_n'(x) = (I_{n-1}+I_{n+1})/2."""
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
     from bo.backends.jax_special import modified_bessel_i
 
     for n in range(0, 9):
@@ -52,6 +59,10 @@ def test_bessel_gradient_accuracy():
 
 def test_bessel_gradient_at_zero():
     """dI_0/dx at x=0 must be 0 (since I_1(0)=0)."""
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
     from bo.backends.jax_special import modified_bessel_i
 
     grad_fn = jax.grad(lambda xv: modified_bessel_i(0, xv))

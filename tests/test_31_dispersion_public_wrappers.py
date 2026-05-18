@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from bo.public import (
     DispersionScanner,
     EigenSolveOptions,
@@ -61,6 +62,7 @@ def test_scipy_eigensolver_accepts_explicit_options():
     assert result.omega.size == operator.matrix.shape[0]
 
 
+@pytest.mark.backend("jax")
 def test_em3d_model_uses_jax_backend_when_requested():
     numpy_config = _cold_config()
     jax_config = SimulationConfig(

@@ -3,12 +3,63 @@ import os
 
 import numpy as np
 import pytest
-from bo.backends.jax import build_sparse_em3d_matrix
 from bo.core.runtime import runtime_config
 from bo.eigensolve import EigenSolveOptions, ScipyEigenSolver
 from bo.public import EM3DModel, ES3DModel, FluidModel, SolverConfig, load_simulation_config
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
+ALL_BACKENDS = ("numpy", "jax")
+_SELECTED_BACKENDS = ALL_BACKENDS
+BACKEND_TEST_NODEIDS = {
+    "tests/test_24_public_api_regressions.py::test_wavek_parallel_coordinates_match_bo_parallel_root": "jax",
+}
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--backend",
+        action="append",
+        choices=ALL_BACKENDS,
+        default=None,
+        help=(
+            "Limit backend-aware tests to one backend. Can be repeated; default runs both "
+            "NumPy and JAX portions."
+        ),
+    )
+
+
+def pytest_configure(config):
+    global _SELECTED_BACKENDS
+    selected = config.getoption("--backend") or list(ALL_BACKENDS)
+    _SELECTED_BACKENDS = tuple(dict.fromkeys(selected))
+
+
+def pytest_collection_modifyitems(config, items):
+    selected = set(config.getoption("--backend") or ALL_BACKENDS)
+    for item in items:
+        if item.nodeid in BACKEND_TEST_NODEIDS:
+            item.add_marker(pytest.mark.backend(BACKEND_TEST_NODEIDS[item.nodeid]))
+
+        allowed = {
+            marker.args[0]
+            for marker in item.iter_markers(name="backend")
+            if marker.args
+        }
+        if allowed and not (allowed & selected):
+            item.add_marker(
+                pytest.mark.skip(
+                    reason=f"requires backend {sorted(allowed)}, selected {sorted(selected)}"
+                )
+            )
+
+
+def selected_backends(backends=ALL_BACKENDS):
+    return tuple(backend for backend in backends if backend in _SELECTED_BACKENDS)
+
+
+def skip_if_no_selected_backend(backends):
+    if not backends:
+        pytest.skip(f"no selected backend for --backend={','.join(_SELECTED_BACKENDS)}")
 
 
 @pytest.fixture(autouse=True)
@@ -64,6 +115,8 @@ def solve_at_point(
         config = _with_solver(config, iem=iem, backend=backend)
 
     if backend == "jax" and iem in (1, 2):
+        from bo.backends.jax import build_sparse_em3d_matrix
+
         M, MB = build_sparse_em3d_matrix(
             kx,
             kz,
@@ -154,6 +207,8 @@ def assert_kwout_backend_alignment(
     """Assert MATLAB kwout alignment for all requested Python EM3D backends."""
     matlab_k, matlab_wr, matlab_wi = load_kwout(fixture_name)
     backend_tol = matlab_tol if backend_tol is None else backend_tol
+    backends = selected_backends(backends)
+    skip_if_no_selected_backend(backends)
 
     for idx in range(min(max_points, len(matlab_k))):
         matches = {}
@@ -212,6 +267,8 @@ def assert_mat_eigenvalue_backend_alignment(
     """Assert sorted eigenvalue alignment against a MATLAB .mat eigenvalue fixture."""
     matlab_wr, matlab_wi = load_mat_eigenvalues(fixture_name)
     backend_tol = matlab_tol if backend_tol is None else backend_tol
+    backends = selected_backends(backends)
+    skip_if_no_selected_backend(backends)
     ml_idx = np.argsort(-matlab_wi)
     ml_sorted = matlab_wr[ml_idx] + 1j * matlab_wi[ml_idx]
     backend_sorted = {}
@@ -263,6 +320,8 @@ def assert_growing_mode_backend_alignment(
 ):
     """Assert the most unstable mode matches a reference for all requested backends."""
     backend_tol = max(wr_tol, wi_tol) if backend_tol is None else backend_tol
+    backends = selected_backends(backends)
+    skip_if_no_selected_backend(backends)
     matches = {}
     for backend in backends:
         omega = solve_at_point(
