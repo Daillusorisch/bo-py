@@ -73,7 +73,12 @@ fn hessenberg_to_qz_unblocked<T: ComplexField>(
 						if ilast == ilo {
 							break 'goto60;
 						}
-						if H[(ilast, ilast - 1)].abs1() <= atol {
+						if H[(ilast, ilast - 1)].abs1()
+							<= safmin.fmax(
+								&ulp * (H[(ilast, ilast)].abs1()
+									+ H[(ilast - 1, ilast - 1)].abs1()),
+							)
+						{
 							H[(ilast, ilast - 1)] = zero();
 							break 'goto60;
 						}
@@ -85,7 +90,12 @@ fn hessenberg_to_qz_unblocked<T: ComplexField>(
 							let ilazro;
 							if j == ilo {
 								ilazro = true;
-							} else if H[(j, j - 1)].abs1() < atol {
+							} else if H[(j, j - 1)].abs1()
+								<= safmin.fmax(
+									&ulp * (H[(j, j)].abs1()
+										+ H[(j - 1, j - 1)].abs1()),
+								)
+							{
 								H[(j, j - 1)] = zero();
 								ilazro = true;
 							} else {
@@ -97,7 +107,7 @@ fn hessenberg_to_qz_unblocked<T: ComplexField>(
 								if !ilazro {
 									if H[(j, j - 1)].abs1()
 										* (&ascale * H[(j + 1, j)].abs1())
-										< H[(j, j)].abs1() * (&ascale * &atol)
+										<= H[(j, j)].abs1() * (&ascale * &atol)
 									{
 										ilazr2 = true;
 									}
@@ -295,7 +305,7 @@ fn hessenberg_to_qz_unblocked<T: ComplexField>(
 			if eigvals_only {
 				ifrstm = ifirst;
 			}
-			let shift;
+			let mut shift;
 			if iiter % 10 != 0 {
 				let u12 = T[(ilast - 1, ilast)].mul_real(&bscale)
 					* T[(ilast, ilast)].mul_real(&bscale).recip();
@@ -308,15 +318,26 @@ fn hessenberg_to_qz_unblocked<T: ComplexField>(
 				let ad22 = H[(ilast, ilast)].mul_real(&ascale)
 					* T[(ilast, ilast)].mul_real(&bscale).recip();
 				let abi22 = &ad22 - &u12 * &ad21;
-				let t1 = (&ad11 + &abi22).mul_real(from_f64::<T::Real>(0.5));
-				let rtdisc = (&t1 * &t1 + &ad12 * &ad21 - &ad11 * &ad22).sqrt();
-				let diff = &t1 - &abi22;
-				let temp =
-					diff.real() * rtdisc.real() + diff.imag() * rtdisc.imag();
-				if temp <= zero() {
-					shift = &t1 + &rtdisc;
-				} else {
-					shift = &t1 - &rtdisc;
+				let abi12 = &ad12 - &u12 * &ad11;
+				let ctemp = abi12.sqrt() * ad21.sqrt();
+				shift = abi22.copy();
+				if ctemp != zero() {
+					let x = (&ad11 - &shift).mul_real(from_f64::<T::Real>(0.5));
+					let temp2 = x.abs1();
+					let temp = ctemp.abs1().fmax(&temp2);
+					let temp_inv = temp.recip();
+					let x_scaled = x.mul_real(&temp_inv);
+					let ctemp_scaled = ctemp.mul_real(&temp_inv);
+					let mut y = (&x_scaled * &x_scaled + &ctemp_scaled * &ctemp_scaled)
+						.sqrt()
+						.mul_real(&temp);
+					if temp2 > zero()
+						&& (x.real() / &temp2) * y.real() + (x.imag() / &temp2) * y.imag()
+							< zero()
+					{
+						y = -y;
+					}
+					shift = shift - &ctemp * (&ctemp / (&x + &y));
 				}
 			} else {
 				eshift = &eshift
