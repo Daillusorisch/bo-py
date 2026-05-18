@@ -31,7 +31,7 @@ def diffable_eigvals_dense(M_dense):
     """Compute eigenvalues of dense matrix M, sorted by imag descending.
 
     Forward pass stays on the active JAX device. The custom JVP uses the
-    implicit eigenvalue formula with SciPy-computed left/right eigenvectors.
+    implicit eigenvalue formula from JAX-computed eigenvectors.
     """
     w = jnp.linalg.eigvals(M_dense)
     idx = jnp.argsort(-w.imag)
@@ -44,26 +44,14 @@ def _diffable_eigvals_jvp(primals, tangents):
     M, = primals
     dM, = tangents
 
-    from scipy.linalg import eig as scipy_eig
-    M_np = onp.array(M)
-    w, VL, VR = scipy_eig(M_np, left=True, right=True)
-    idx = onp.argsort(-w.imag)
+    w, VR = jnp.linalg.eig(M)
+    idx = jnp.argsort(-w.imag)
     w = w[idx]
-    VL = VL[:, idx]
     VR = VR[:, idx]
 
-    # Compute JVP for each eigenvalue
-    dw_list = []
-    for i in range(len(w)):
-        y = jnp.array(VL[:, i].conj())  # concrete numpy to JAX constant
-        x = jnp.array(VR[:, i])         # concrete numpy to JAX constant
-        denom = jnp.dot(y, x)
-        num = jnp.dot(y, jnp.dot(dM, x))
-        dw_i = jnp.where(jnp.abs(denom) > 1e-30, num / denom, 0.0)
-        dw_list.append(dw_i)
-
-    dw = jnp.array(dw_list)
-    return jnp.array(w), dw
+    # Rows of inv(VR) are the left eigenvectors normalized so that y_i^H x_i = 1.
+    dw = jnp.diag(jnp.linalg.inv(VR) @ dM @ VR)
+    return w, dw
 
 
 def make_dense_em3d_matrix(kx, kz, plasma, J=8, N_default=3, iem=1, imethod=1):
@@ -250,42 +238,38 @@ def make_dense_em3d_matrix(kx, kz, plasma, J=8, N_default=3, iem=1, imethod=1):
     M = jnp.zeros((NN, NN), dtype=jnp.complex128)
 
     # v_snj diagonal and v_snj-E coupling
-    for idx in range(SNJ):
-        jjx = idx
-        jjy = idx + SNJ1
-        jjz = idx + 2 * SNJ1
-        velocity_rows = (jjx, jjy, jjz)
-        Ex, Ey, Ez = SNJ3, SNJ3 + 1, SNJ3 + 2
-        electric_field_cols = (Ex, Ey, Ez)
-
-        M = M.at[velocity_rows, velocity_rows].set(csnj_j[idx])
-        M = _set_response_block(
-            M,
-            velocity_rows,
-            electric_field_cols,
-            [component[idx] for component in b_j],
-        )
+    Ex, Ey, Ez = SNJ3, SNJ3 + 1, SNJ3 + 2
+    velocity_rows = jnp.stack(
+        (
+            jnp.arange(SNJ),
+            jnp.arange(SNJ) + SNJ1,
+            jnp.arange(SNJ) + 2 * SNJ1,
+        ),
+        axis=1,
+    )
+    M = M.at[velocity_rows, velocity_rows].set(csnj_j[:, None])
+    field_cols = jnp.asarray((Ex, Ey, Ez))
+    response_blocks = jnp.stack(b_j, axis=1).reshape((SNJ, 3, 3))
+    M = M.at[velocity_rows[:, :, None], field_cols[None, None, :]].set(response_blocks)
 
     # E(J) coupling
     tp = -1.0
-    for idx in range(SNJ1):
-        M = M.at[Ex, idx].set(tp)
-        M = M.at[Ey, SNJ1 + idx].set(tp)
-        M = M.at[Ez, 2 * SNJ1 + idx].set(tp)
+    field_current_cols = jnp.arange(SNJ1)
+    M = M.at[Ex, field_current_cols].set(tp)
+    M = M.at[Ey, field_current_cols + SNJ1].set(tp)
+    M = M.at[Ez, field_current_cols + 2 * SNJ1].set(tp)
 
     # Per-species J
-    for s in range(S):
-        rx = SNJ + s
-        ry = SNJ1 + SNJ + s
-        rz = 2 * SNJ1 + SNJ + s
-        current_rows = (rx, ry, rz)
-        electric_field_cols = (Ex, Ey, Ez)
-        M = _set_response_block(
-            M,
-            current_rows,
-            electric_field_cols,
-            [component[s] for component in b_s_j],
-        )
+    species_rows = jnp.stack(
+        (
+            jnp.arange(SNJ, SNJ + S),
+            jnp.arange(SNJ1 + SNJ, SNJ1 + SNJ + S),
+            jnp.arange(2 * SNJ1 + SNJ, 2 * SNJ1 + SNJ + S),
+        ),
+        axis=1,
+    )
+    species_blocks = jnp.stack(b_s_j, axis=1).reshape((S, 3, 3))
+    M = M.at[species_rows[:, :, None], field_cols[None, None, :]].set(species_blocks)
 
     # E(B)/B(E) coupling
     Bx, By, Bz = SNJ3 + 3, SNJ3 + 4, SNJ3 + 5
