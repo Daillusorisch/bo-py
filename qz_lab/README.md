@@ -35,3 +35,23 @@ SciPy/LAPACK on:
 - nearest-neighbor finite spectrum;
 - homogeneous residuals `|| beta A x - alpha B x ||`;
 - left/right eigenvectors needed by the custom JVP.
+
+## Current Darwin Diagnosis
+
+For the BO Darwin pencil at `theta=30`, SciPy `eig` and SciPy `qz` both produce
+`152` finite and `4` infinite modes. faer aligns with SciPy on nonsingular
+random pencils, but on this singular pencil it currently produces different
+finite/infinite classification:
+
+- faer without eigenvectors can create many zero `beta` entries;
+- faer with eigenvectors gives small homogeneous residuals, but still reports
+  `154` finite and `2` infinite modes;
+- the faer `alpha/beta` output matches the diagonal of the triangular matrices
+  left in `A/B`, so the mismatch occurs in QZ/Schur reduction rather than in
+  eigenvector back-substitution or output conversion.
+
+LAPACK `ZGGEV` differs structurally from faer's GEVD entry point: it scales,
+calls `ZGGBAL('P')` to isolate eigenvalues, reduces only the active block, and
+then calls `ZHGEQZ`. A partial permutation-only experiment is not sufficient to
+recover LAPACK behavior, so the next target is direct alignment of the
+`ZHGEQZ` deflation and zero-`beta` handling rules.

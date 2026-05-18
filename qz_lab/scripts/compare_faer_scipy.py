@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from scipy.linalg import eig
+from scipy.linalg import eig, qz
 
 ROOT = Path(__file__).resolve().parents[2]
 LAB = ROOT / "qz_lab"
@@ -45,6 +45,70 @@ def scipy_homogeneous(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndar
     return alpha, beta, right
 
 
+def scipy_qz_homogeneous(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    schur_a, schur_b, _, _ = qz(a, b, output="complex")
+    return np.diag(schur_a), np.diag(schur_b)
+
+
+def lapack_style_permute(
+    a: np.ndarray,
+    b: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, int, int]:
+    """Replicate the permutation-only part of LAPACK ZGGBAL('P').
+
+    LAPACK isolates generalized eigenvalues whose row or column has a single
+    nonzero in the combined sparsity pattern of (A, B). BO's Darwin pencil is
+    structurally singular, so this is the first candidate difference between
+    SciPy/LAPACK and faer's direct GEVD path.
+    """
+    a = a.copy()
+    b = b.copy()
+    n = a.shape[0]
+    k = 0
+    hi = n - 1
+
+    while True:
+        found = False
+        for i in range(hi, -1, -1):
+            cols = [j for j in range(hi + 1) if a[i, j] != 0 or b[i, j] != 0]
+            if len(cols) == 1:
+                j = cols[0]
+                m = hi
+                if i != m:
+                    a[[i, m], k:] = a[[m, i], k:]
+                    b[[i, m], k:] = b[[m, i], k:]
+                if j != m:
+                    a[: hi + 1, [j, m]] = a[: hi + 1, [m, j]]
+                    b[: hi + 1, [j, m]] = b[: hi + 1, [m, j]]
+                hi -= 1
+                found = True
+                break
+        if found:
+            if hi == 0:
+                break
+            continue
+
+        found = False
+        for j in range(k, hi + 1):
+            rows = [i for i in range(k, hi + 1) if a[i, j] != 0 or b[i, j] != 0]
+            if len(rows) == 1:
+                i = rows[0]
+                m = k
+                if i != m:
+                    a[[i, m], k:] = a[[m, i], k:]
+                    b[[i, m], k:] = b[[m, i], k:]
+                if j != m:
+                    a[: hi + 1, [j, m]] = a[: hi + 1, [m, j]]
+                    b[: hi + 1, [j, m]] = b[: hi + 1, [m, j]]
+                k += 1
+                found = True
+                break
+        if not found:
+            break
+
+    return a, b, k, hi
+
+
 def finite_omega(alpha: np.ndarray, beta: np.ndarray) -> np.ndarray:
     with np.errstate(divide="ignore", invalid="ignore"):
         omega = alpha / beta
@@ -65,6 +129,31 @@ def max_nearest_relative(a: np.ndarray, b: np.ndarray, *, bound: float | None = 
     return float(max(np.min(np.abs(b - x)) / max(1.0, abs(x)) for x in a))
 
 
+def max_nearest_homogeneous(
+    alpha: np.ndarray,
+    beta: np.ndarray,
+    ref_alpha: np.ndarray,
+    ref_beta: np.ndarray,
+) -> float:
+    pairs = np.stack([alpha, beta], axis=1)
+    ref_pairs = np.stack([ref_alpha, ref_beta], axis=1)
+    pairs = pairs / np.maximum(np.linalg.norm(pairs, axis=1, keepdims=True), 1e-300)
+    ref_pairs = ref_pairs / np.maximum(np.linalg.norm(ref_pairs, axis=1, keepdims=True), 1e-300)
+    return float(max(np.min(np.linalg.norm(ref_pairs - pair, axis=1)) for pair in pairs))
+
+
+def print_homogeneous_summary(label: str, alpha: np.ndarray, beta: np.ndarray) -> None:
+    omega = finite_omega(alpha, beta)
+    finite = np.isfinite(omega)
+    print(
+        f"{label} finite/inf/nan:",
+        int(finite.sum()),
+        int(np.isinf(omega).sum()),
+        int(np.isnan(omega).sum()),
+    )
+    print(f"{label} |beta| smallest:", np.sort(np.abs(beta))[:10])
+
+
 def homogeneous_residuals(
     a: np.ndarray,
     b: np.ndarray,
@@ -81,7 +170,11 @@ def homogeneous_residuals(
     return np.asarray(residuals)
 
 
-def run_faer(case_dir: Path, compute_vectors: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+def run_faer(
+    case_dir: Path,
+    compute_vectors: bool,
+    mode: str,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
     subprocess.run(
         [
             "cargo",
@@ -94,6 +187,7 @@ def run_faer(case_dir: Path, compute_vectors: bool) -> tuple[np.ndarray, np.ndar
             str(case_dir / "B.npy"),
             str(case_dir),
             "1" if compute_vectors else "0",
+            mode,
         ],
         cwd=ROOT,
         check=True,
@@ -104,6 +198,49 @@ def run_faer(case_dir: Path, compute_vectors: bool) -> tuple[np.ndarray, np.ndar
     return alpha, beta, right
 
 
+def maybe_print_faer_schur(case_dir: Path) -> None:
+    schur_a_path = case_dir / "faer_schur_a.npy"
+    schur_b_path = case_dir / "faer_schur_b.npy"
+    if not schur_a_path.exists() or not schur_b_path.exists():
+        return
+    schur_a = np.load(schur_a_path)
+    schur_b = np.load(schur_b_path)
+    diag_alpha = np.diag(schur_a)
+    diag_beta = np.diag(schur_b)
+    print_homogeneous_summary("faer diag(A/B)  ", diag_alpha, diag_beta)
+    lower_a = np.linalg.norm(np.tril(schur_a, -2))
+    lower_b = np.linalg.norm(np.tril(schur_b, -1))
+    print("faer schur lower norms:", float(lower_a), float(lower_b))
+
+
+def run_faer_active_block(
+    case_dir: Path,
+    a: np.ndarray,
+    b: np.ndarray,
+    ilo: int,
+    ihi: int,
+    compute_vectors: bool,
+    mode: str,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    active = slice(ilo, ihi + 1)
+    active_dir = case_dir / "active"
+    active_dir.mkdir(parents=True, exist_ok=True)
+    np.save(active_dir / "A.npy", a[active, active])
+    np.save(active_dir / "B.npy", b[active, active])
+    active_alpha, active_beta, active_right = run_faer(active_dir, compute_vectors, mode)
+
+    alpha = np.diag(a).copy()
+    beta = np.diag(b).copy()
+    alpha[active] = active_alpha
+    beta[active] = active_beta
+
+    right = None
+    if active_right is not None:
+        right = np.eye(a.shape[0], dtype=np.complex128)
+        right[active, active] = active_right
+    return alpha, beta, right
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--case", choices=["random", "darwin"], required=True)
@@ -111,6 +248,9 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--theta", type=float, default=30.0)
     parser.add_argument("--vectors", action="store_true")
+    parser.add_argument("--faer-mode", choices=["auto", "unblocked"], default="auto")
+    parser.add_argument("--permute", action="store_true")
+    parser.add_argument("--active-only", action="store_true")
     args = parser.parse_args()
 
     if args.case == "random":
@@ -120,13 +260,36 @@ def main() -> None:
         a, b = darwin_case(args.theta)
         case_name = f"darwin_theta{args.theta:g}"
 
+    if args.permute:
+        a, b, ilo, ihi = lapack_style_permute(a, b)
+        case_name = f"{case_name}_permuted"
+    else:
+        ilo = 0
+        ihi = a.shape[0] - 1
+
     case_dir = CASES / case_name
     case_dir.mkdir(parents=True, exist_ok=True)
     np.save(case_dir / "A.npy", a)
     np.save(case_dir / "B.npy", b)
 
     scipy_alpha, scipy_beta, scipy_right = scipy_homogeneous(a, b)
-    faer_alpha, faer_beta, faer_right = run_faer(case_dir, compute_vectors=args.vectors)
+    scipy_qz_alpha, scipy_qz_beta = scipy_qz_homogeneous(a, b)
+    if args.active_only:
+        faer_alpha, faer_beta, faer_right = run_faer_active_block(
+            case_dir,
+            a,
+            b,
+            ilo,
+            ihi,
+            compute_vectors=args.vectors,
+            mode=args.faer_mode,
+        )
+    else:
+        faer_alpha, faer_beta, faer_right = run_faer(
+            case_dir,
+            compute_vectors=args.vectors,
+            mode=args.faer_mode,
+        )
 
     scipy_omega = finite_omega(scipy_alpha, scipy_beta)
     faer_omega = finite_omega(faer_alpha, faer_beta)
@@ -135,18 +298,18 @@ def main() -> None:
 
     print(f"case: {case_name}")
     print(f"shape: {a.shape}")
+    print(f"active block: {ilo}:{ihi}")
     print(f"rank(B): {np.linalg.matrix_rank(b)} / {b.shape[0]}")
+    print_homogeneous_summary("SciPy eig", scipy_alpha, scipy_beta)
+    print_homogeneous_summary("SciPy qz ", scipy_qz_alpha, scipy_qz_beta)
+    active_label = "+active" if args.active_only else ""
+    print_homogeneous_summary(f"faer {args.faer_mode + active_label:16s}", faer_alpha, faer_beta)
     print(
-        "SciPy finite/inf/nan:",
-        int(scipy_finite.sum()),
-        int(np.isinf(scipy_omega).sum()),
-        int(np.isnan(scipy_omega).sum()),
-    )
-    print(
-        "faer  finite/inf/nan:",
-        int(faer_finite.sum()),
-        int(np.isinf(faer_omega).sum()),
-        int(np.isnan(faer_omega).sum()),
+        "nearest homogeneous pair:",
+        "faer->scipy",
+        max_nearest_homogeneous(faer_alpha, faer_beta, scipy_alpha, scipy_beta),
+        "scipy->faer",
+        max_nearest_homogeneous(scipy_alpha, scipy_beta, faer_alpha, faer_beta),
     )
 
     scipy_finite_omega = scipy_omega[scipy_finite]
@@ -174,6 +337,8 @@ def main() -> None:
     if faer_right is not None:
         faer_res = homogeneous_residuals(a, b, faer_alpha, faer_beta, faer_right)
         print("faer homogeneous residual max:", float(np.nanmax(faer_res)))
+    if not args.active_only:
+        maybe_print_faer_schur(case_dir)
 
 
 if __name__ == "__main__":

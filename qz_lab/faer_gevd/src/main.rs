@@ -1,9 +1,9 @@
 use dyn_stack::{MemBuffer, MemStack};
 use faer::diag::Diag;
 use faer::linalg::evd::ComputeEigenvectors;
-use faer::linalg::gevd::{gevd_cplx, gevd_scratch};
+use faer::linalg::gevd::{gevd_cplx, gevd_scratch, GevdParams};
 use faer::prelude::ReborrowMut;
-use faer::{c64, Mat, Par};
+use faer::{c64, Mat, Par, Spec};
 use ndarray::{Array1, Array2};
 use ndarray_npy::{read_npy, write_npy};
 use num_complex::Complex64;
@@ -27,8 +27,8 @@ fn mat_to_array(a: &Mat<c64>) -> Array2<Complex64> {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.len() != 5 {
-        eprintln!("usage: bo-faer-gevd A.npy B.npy output_dir compute_vectors(0|1)");
+    if args.len() != 5 && args.len() != 6 {
+        eprintln!("usage: bo-faer-gevd A.npy B.npy output_dir compute_vectors(0|1) [auto|unblocked]");
         std::process::exit(2);
     }
 
@@ -36,6 +36,7 @@ fn main() {
     let b: Array2<Complex64> = read_npy(&args[2]).expect("read B.npy");
     let out_dir = PathBuf::from(&args[3]);
     let compute_vectors = args[4].parse::<u8>().expect("parse compute_vectors") != 0;
+    let mode = args.get(5).map(String::as_str).unwrap_or("auto");
 
     let (n, ncols) = a.dim();
     assert_eq!(n, ncols, "A must be square");
@@ -53,12 +54,24 @@ fn main() {
         ComputeEigenvectors::No
     };
 
+    let mut params = Spec::<GevdParams, c64>::default();
+    match mode {
+        "auto" => {}
+        "unblocked" => {
+            // LAPACK's ZHGEQZ path is unblocked. faer defaults to a blocked
+            // AED/multishift path for n=156, so this switch isolates whether
+            // the BO Darwin mismatch is in blocking/AED or in the base QZ logic.
+            params.schur.blocking_threshold = usize::MAX;
+        }
+        other => panic!("unknown mode: {other}"),
+    }
+
     let mut buffer = MemBuffer::new(gevd_scratch::<c64>(
         n,
         eigvec_mode,
         eigvec_mode,
         Par::Seq,
-        Default::default(),
+        params,
     ));
     gevd_cplx(
         a_mat.as_mut(),
@@ -69,7 +82,7 @@ fn main() {
         if compute_vectors { Some(right.as_mut()) } else { None },
         Par::Seq,
         MemStack::new(&mut buffer),
-        Default::default(),
+        params,
     )
     .expect("faer gevd_cplx failed");
 
@@ -81,6 +94,8 @@ fn main() {
     });
     write_npy(out_dir.join("faer_alpha.npy"), &alpha_out).expect("write alpha");
     write_npy(out_dir.join("faer_beta.npy"), &beta_out).expect("write beta");
+    write_npy(out_dir.join("faer_schur_a.npy"), &mat_to_array(&a_mat)).expect("write schur A");
+    write_npy(out_dir.join("faer_schur_b.npy"), &mat_to_array(&b_mat)).expect("write schur B");
 
     if compute_vectors {
         write_npy(out_dir.join("faer_left.npy"), &mat_to_array(&left)).expect("write left");
