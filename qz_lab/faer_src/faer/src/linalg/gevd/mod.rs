@@ -1376,22 +1376,170 @@ pub fn gevd_cplx<T: ComplexField>(
 	)
 }
 
+fn apply_lapack_householder_adjoint_left(
+	tau: c64,
+	basis: MatRef<'_, c64>,
+	A: MatMut<'_, c64>,
+	row: usize,
+	row_end: usize,
+	col_start: usize,
+) {
+	if tau == zero() {
+		return;
+	}
+	let mut A = A;
+	for col in col_start..A.ncols() {
+		let mut dot = A[(row, col)];
+		for i in row + 1..row_end {
+			dot += basis[(i, row)].conj() * A[(i, col)];
+		}
+		let scale = tau.conj() * dot;
+		A[(row, col)] -= scale;
+		for i in row + 1..row_end {
+			let v = basis[(i, row)];
+			A[(i, col)] -= v * scale;
+		}
+	}
+}
+
+fn apply_lapack_householder_adjoint_left_self(
+	tau: c64,
+	A: MatMut<'_, c64>,
+	row: usize,
+	row_end: usize,
+	col_start: usize,
+) {
+	if tau == zero() {
+		return;
+	}
+	let mut A = A;
+	for col in col_start..A.ncols() {
+		let mut dot = A[(row, col)];
+		for i in row + 1..row_end {
+			dot += A[(i, row)].conj() * A[(i, col)];
+		}
+		let scale = tau.conj() * dot;
+		A[(row, col)] -= scale;
+		for i in row + 1..row_end {
+			let v = A[(i, row)];
+			A[(i, col)] -= v * scale;
+		}
+	}
+}
+
+fn apply_lapack_householder_right(
+	tau: c64,
+	basis: MatRef<'_, c64>,
+	A: MatMut<'_, c64>,
+	col: usize,
+	col_end: usize,
+	row_start: usize,
+) {
+	if tau == zero() {
+		return;
+	}
+	let mut A = A;
+	for row in row_start..A.nrows() {
+		let mut dot = A[(row, col)];
+		for j in col + 1..col_end {
+			dot += A[(row, j)] * basis[(j, col)].conj();
+		}
+		let scale = tau * dot;
+		A[(row, col)] -= scale;
+		for j in col + 1..col_end {
+			let v = basis[(j, col)];
+			A[(row, j)] -= scale * v;
+		}
+	}
+}
+
+fn lapack_larfg_in_place(
+	alpha: &mut c64,
+	x: ColMut<'_, c64>,
+) -> c64 {
+	let mut x = x;
+	let xnorm = x.rb().norm_l2();
+	if xnorm == 0.0 && alpha.im == 0.0 {
+		return zero();
+	}
+
+	let norm = alpha.re.hypot(alpha.im).hypot(xnorm);
+	let beta = if alpha.re >= 0.0 { -norm } else { norm };
+	let tau = c64::new((beta - alpha.re) / beta, -alpha.im / beta);
+	let scale = (*alpha - c64::new(beta, 0.0)).recip();
+	zip!(x.rb_mut()).for_each(|unzip!(x)| {
+		*x *= scale;
+	});
+	*alpha = c64::new(beta, 0.0);
+	tau
+}
+
+fn lapack_active_householder_qr(
+	ilo: usize,
+	ihi: usize,
+	A: MatMut<'_, c64>,
+	B: MatMut<'_, c64>,
+	U_left: Option<MatMut<'_, c64>>,
+) {
+	let mut A = A;
+	let mut B = B;
+	let mut U_left = U_left;
+	for jcol in ilo..ihi + 1 {
+		let mut alpha = B[(jcol, jcol)];
+		let tau = lapack_larfg_in_place(
+			&mut alpha,
+			B.rb_mut().col_mut(jcol).get_mut(jcol + 1..ihi + 1),
+		);
+		B[(jcol, jcol)] = alpha;
+		apply_lapack_householder_adjoint_left_self(
+			tau,
+			B.rb_mut(),
+			jcol,
+			ihi + 1,
+			jcol + 1,
+		);
+		apply_lapack_householder_adjoint_left(
+			tau,
+			B.rb(),
+			A.rb_mut(),
+			jcol,
+			ihi + 1,
+			ilo,
+		);
+		if let Some(u_left) = U_left.rb_mut() {
+			apply_lapack_householder_right(
+				tau,
+				B.rb(),
+				u_left,
+				jcol,
+				ihi + 1,
+				0,
+			);
+		}
+		B.rb_mut().col_mut(jcol).get_mut(jcol + 1..ihi + 1).fill(zero());
+	}
+	zip!(B.rb_mut().get_mut(ilo..ihi + 1, ilo..))
+		.for_each_triangular_lower(linalg::zip::Diag::Skip, |unzip!(x)| {
+			*x = zero()
+		});
+}
+
 /// Experimental BO QZ lab variant. This keeps faer's current QR and
 /// generalized-Hessenberg reductions, but calls the complex QZ step with the
 /// LAPACK-style active block. It is intentionally not a general public API.
 #[track_caller]
-pub fn gevd_cplx_lapack_active_qz<T: ComplexField>(
+pub fn gevd_cplx_lapack_active_qz(
 	ilo: usize,
 	ihi: usize,
-	A: MatMut<'_, T>,
-	B: MatMut<'_, T>,
-	S: DiagMut<'_, T>,
-	beta: DiagMut<'_, T>,
-	U_left: Option<MatMut<'_, T>>,
-	U_right: Option<MatMut<'_, T>>,
+	A: MatMut<'_, c64>,
+	B: MatMut<'_, c64>,
+	S: DiagMut<'_, c64>,
+	beta: DiagMut<'_, c64>,
+	U_left: Option<MatMut<'_, c64>>,
+	U_right: Option<MatMut<'_, c64>>,
 	par: Par,
 	stack: &mut MemStack,
-	params: Spec<GevdParams, T>,
+	params: Spec<GevdParams, c64>,
 ) -> Result<(), GevdError> {
 	let n = A.nrows();
 	let mut S = S.column_vector_mut();
@@ -1430,57 +1578,14 @@ pub fn gevd_cplx_lapack_active_qz<T: ComplexField>(
 			u.diagonal_mut().column_vector_mut().fill(one());
 		}
 	}
-	{
-		let n_active_rows = ihi + 1 - ilo;
-		let n_active_cols = n - ilo;
-		let block_size =
-			linalg::qr::no_pivoting::factor::recommended_block_size::<T>(
-				n_active_rows,
-				n_active_cols,
-			);
-		let (mut householder, stack) =
-			unsafe { linalg::temp_mat_uninit::<T, _, _>(block_size, n_active_rows, stack) };
-		let mut householder = householder.as_mat_mut();
-		linalg::qr::no_pivoting::factor::qr_in_place(
-			B.rb_mut().get_mut(ilo..ihi + 1, ilo..),
-			householder.rb_mut(),
-			par,
-			stack,
-			default(),
-		);
-		linalg::householder::apply_block_householder_sequence_transpose_on_the_left_in_place_with_conj(
-			B.rb().get(ilo..ihi + 1, ilo..),
-			householder.rb(),
-			Conj::Yes,
-			A.rb_mut().get_mut(ilo..ihi + 1, ilo..),
-			par,
-			stack,
-		);
-		if let Some(u_left) = U_left.rb_mut() {
-			linalg::householder::apply_block_householder_sequence_on_the_left_in_place_with_conj(
-				B.rb().get(ilo..ihi + 1, ilo..),
-				householder.rb(),
-				Conj::No,
-				u_left.get_mut(ilo..ihi + 1, ilo..ihi + 1),
-				par,
-				stack,
-			);
-		}
-		zip!(B.rb_mut().get_mut(ilo..ihi + 1, ilo..))
-			.for_each_triangular_lower(linalg::zip::Diag::Skip, |unzip!(x)| {
-				*x = zero()
-			});
-	}
-	gen_hessenberg::generalized_hessenberg_lapack_active(
+	lapack_active_householder_qr(ilo, ihi, A.rb_mut(), B.rb_mut(), U_left.rb_mut());
+	gen_hessenberg::generalized_hessenberg_lapack_active_c64(
 		ilo,
 		ihi,
 		A.rb_mut(),
 		B.rb_mut(),
 		U_left.rb_mut(),
 		U_right.rb_mut(),
-		par,
-		stack,
-		params.hessenberg,
 	);
 	qz_cplx::hessenberg_to_qz_lapack_active(
 		ilo,
@@ -1501,6 +1606,98 @@ pub fn gevd_cplx_lapack_active_qz<T: ComplexField>(
 		stack,
 	);
 	qz_to_gevd_cplx(A.rb(), B.rb(), U_left.rb_mut(), U_right.rb_mut(), par, stack);
+	Ok(())
+}
+
+/// Experimental BO QZ lab helper. Performs the LAPACK-style active QR and
+/// generalized-Hessenberg reductions, then stops before QZ.
+#[track_caller]
+pub fn gevd_cplx_lapack_active_hessenberg_only(
+	ilo: usize,
+	ihi: usize,
+	A: MatMut<'_, c64>,
+	B: MatMut<'_, c64>,
+	U_left: Option<MatMut<'_, c64>>,
+	U_right: Option<MatMut<'_, c64>>,
+	_par: Par,
+	_stack: &mut MemStack,
+	_params: Spec<GevdParams, c64>,
+) -> Result<(), GevdError> {
+	let n = A.nrows();
+	assert!(all(
+		A.nrows() == n,
+		A.ncols() == n,
+		B.nrows() == n,
+		B.ncols() == n,
+		ilo <= ihi,
+		ihi < n,
+	));
+	if n == 0 {
+		return Ok(());
+	}
+	if !(A.is_all_finite() && B.is_all_finite()) {
+		return Err(GevdError::NoConvergence);
+	}
+
+	let mut A = A;
+	let mut B = B;
+	let mut U_left = U_left;
+	let mut U_right = U_right;
+	for u in [U_left.rb_mut(), U_right.rb_mut()] {
+		if let Some(u) = u {
+			u.diagonal_mut().column_vector_mut().fill(one());
+		}
+	}
+	lapack_active_householder_qr(ilo, ihi, A.rb_mut(), B.rb_mut(), U_left.rb_mut());
+	gen_hessenberg::generalized_hessenberg_lapack_active_c64(
+		ilo,
+		ihi,
+		A.rb_mut(),
+		B.rb_mut(),
+		U_left.rb_mut(),
+		U_right.rb_mut(),
+	);
+	Ok(())
+}
+
+/// Experimental BO QZ lab helper. Performs only the LAPACK-style active QR
+/// stage used by ZGGEV before generalized-Hessenberg reduction.
+#[track_caller]
+pub fn gevd_cplx_lapack_active_qr_only(
+	ilo: usize,
+	ihi: usize,
+	A: MatMut<'_, c64>,
+	B: MatMut<'_, c64>,
+	U_left: Option<MatMut<'_, c64>>,
+	_U_right: Option<MatMut<'_, c64>>,
+	_par: Par,
+	_stack: &mut MemStack,
+	_params: Spec<GevdParams, c64>,
+) -> Result<(), GevdError> {
+	let n = A.nrows();
+	assert!(all(
+		A.nrows() == n,
+		A.ncols() == n,
+		B.nrows() == n,
+		B.ncols() == n,
+		ilo <= ihi,
+		ihi < n,
+	));
+	if n == 0 {
+		return Ok(());
+	}
+	if !(A.is_all_finite() && B.is_all_finite()) {
+		return Err(GevdError::NoConvergence);
+	}
+
+	let mut A = A;
+	let mut B = B;
+	let mut U_left = U_left;
+	if let Some(u_left) = U_left.rb_mut() {
+		u_left.diagonal_mut().column_vector_mut().fill(one());
+	}
+
+	lapack_active_householder_qr(ilo, ihi, A.rb_mut(), B.rb_mut(), U_left.rb_mut());
 	Ok(())
 }
 #[cfg(test)]

@@ -256,7 +256,7 @@ def main() -> None:
     parser.add_argument("--vectors", action="store_true")
     parser.add_argument(
         "--faer-mode",
-        choices=["auto", "unblocked", "active-qz"],
+        choices=["auto", "unblocked", "active-qz", "hessenberg-only", "qr-only"],
         default="auto",
     )
     parser.add_argument("--permute", action="store_true")
@@ -299,7 +299,9 @@ def main() -> None:
             case_dir,
             compute_vectors=args.vectors,
             mode=args.faer_mode,
-            active_block=(ilo, ihi) if args.faer_mode == "active-qz" else None,
+            active_block=(ilo, ihi)
+            if args.faer_mode in {"active-qz", "hessenberg-only", "qr-only"}
+            else None,
         )
 
     scipy_omega = finite_omega(scipy_alpha, scipy_beta)

@@ -1,5 +1,5 @@
 use super::GeneralizedSchurParams;
-use super::gen_hessenberg::{make_givens, rot, trot};
+use super::gen_hessenberg::{lapack_lartg_c64, make_givens, rot, trot};
 use crate::internal_prelude::*;
 use equator::assert;
 use linalg::matmul::matmul;
@@ -448,6 +448,385 @@ fn hessenberg_to_qz_unblocked<T: ComplexField>(
 		}
 		alpha[j] = H[(j, j)].copy();
 		beta[j] = T[(j, j)].copy();
+	}
+}
+
+fn hessenberg_to_qz_unblocked_lapack_active_c64(
+	ilo: usize,
+	ihi: usize,
+	A: MatMut<'_, c64>,
+	B: MatMut<'_, c64>,
+	Q: Option<MatMut<'_, c64>>,
+	Z: Option<MatMut<'_, c64>>,
+	alpha: ColMut<'_, c64>,
+	beta: ColMut<'_, c64>,
+	eigvals_only: bool,
+) {
+	let mut H = A;
+	let mut T = B;
+	let mut Q = Q;
+	let mut Z = Z;
+	let mut alpha = alpha;
+	let mut beta = beta;
+	let n = H.nrows();
+	let ulp = f64::EPSILON;
+	let safmin = f64::MIN_POSITIVE;
+	for j in ihi + 1..n {
+		let absb = T[(j, j)].abs();
+		if absb > safmin {
+			let signbc = T[(j, j)].conj().mul_real(absb.recip());
+			T[(j, j)] = c64::new(absb, 0.0);
+			if !eigvals_only {
+				zip!(T.rb_mut().get_mut(..j - 1, j)).for_each(|unzip!(x)| *x *= signbc);
+				zip!(H.rb_mut().get_mut(..j, j)).for_each(|unzip!(x)| *x *= signbc);
+			} else {
+				H[(j, j)] *= signbc;
+			}
+			if let Some(Z) = Z.rb_mut() {
+				zip!(Z.col_mut(j)).for_each(|unzip!(x)| *x *= signbc);
+			}
+		} else {
+			T[(j, j)] = zero();
+		}
+		alpha[j] = H[(j, j)];
+		beta[j] = T[(j, j)];
+	}
+	let mut ifirst;
+	let mut ilast = ihi;
+	let mut ifrstm;
+	let mut ilastm;
+	if !eigvals_only {
+		ifrstm = 0usize;
+		ilastm = n - 1;
+	} else {
+		ifrstm = ilo;
+		ilastm = ihi;
+	}
+	let mut iiter = 0usize;
+	let maxit = 30 * (ihi + 1 - ilo);
+	let mut eshift = zero::<c64>();
+	let anorm = H.rb().get(ilo..ihi + 1, ilo..ihi + 1).norm_max();
+	let bnorm = T.rb().get(ilo..ihi + 1, ilo..ihi + 1).norm_max();
+	let atol = safmin.max(ulp * anorm);
+	let btol = safmin.max(ulp * bnorm);
+	let ascale = safmin.max(anorm).recip();
+	let bscale = safmin.max(bnorm).recip();
+	if ihi >= ilo {
+		'main_loop: for _ in 0..maxit {
+			'goto70: {
+				'goto60: {
+					'goto50: {
+						if ilast == ilo {
+							break 'goto60;
+						}
+						if H[(ilast, ilast - 1)].abs1()
+							<= safmin.max(
+								ulp * (H[(ilast, ilast)].abs1()
+									+ H[(ilast - 1, ilast - 1)].abs1()),
+							)
+						{
+							H[(ilast, ilast - 1)] = zero();
+							break 'goto60;
+						}
+						if T[(ilast, ilast)].abs() <= btol {
+							T[(ilast, ilast)] = zero();
+							break 'goto50;
+						}
+						for j in (ilo..ilast).rev() {
+							let ilazro;
+							if j == ilo {
+								ilazro = true;
+							} else if H[(j, j - 1)].abs1()
+								<= safmin.max(
+									ulp * (H[(j, j)].abs1() + H[(j - 1, j - 1)].abs1()),
+								)
+							{
+								H[(j, j - 1)] = zero();
+								ilazro = true;
+							} else {
+								ilazro = false;
+							}
+							if T[(j, j)].abs() < btol {
+								T[(j, j)] = zero();
+								let mut ilazr2 = false;
+								if !ilazro
+									&& H[(j, j - 1)].abs1() * (ascale * H[(j + 1, j)].abs1())
+										<= H[(j, j)].abs1() * (ascale * atol)
+								{
+									ilazr2 = true;
+								}
+								if ilazro || ilazr2 {
+									for jch in j..ilast {
+										let (c, s, r) =
+											lapack_lartg_c64(H[(jch, jch)], H[(jch + 1, jch)]);
+										H[(jch, jch)] = r;
+										H[(jch + 1, jch)] = zero();
+										let (x, y) = H
+											.rb_mut()
+											.get_mut(.., jch + 1..ilastm + 1)
+											.two_rows_mut(jch, jch + 1);
+										rot(c, s, x, y);
+										let (x, y) = T
+											.rb_mut()
+											.get_mut(.., jch + 1..ilastm + 1)
+											.two_rows_mut(jch, jch + 1);
+										rot(c, s, x, y);
+										if let Some(mut Q) = Q.rb_mut() {
+											let (x, y) = Q.rb_mut().two_rows_mut(jch, jch + 1);
+											rot(c, s, x, y);
+										}
+										if ilazr2 {
+											H[(jch, jch - 1)] = H[(jch, jch - 1)].mul_real(c);
+										}
+										ilazr2 = false;
+										if T[(jch + 1, jch + 1)].abs1() >= btol {
+											if jch + 1 >= ilast {
+												break 'goto60;
+											} else {
+												ifirst = jch + 1;
+												break 'goto70;
+											}
+										}
+										T[(jch + 1, jch + 1)] = zero();
+									}
+									break 'goto50;
+								} else {
+									for jch in j..ilast {
+										let (c, s, r) = lapack_lartg_c64(
+											T[(jch, jch + 1)],
+											T[(jch + 1, jch + 1)],
+										);
+										T[(jch, jch + 1)] = r;
+										T[(jch + 1, jch + 1)] = zero();
+										if jch < ilastm - 1 {
+											let (x, y) = T
+												.rb_mut()
+												.get_mut(.., jch + 2..ilastm + 1)
+												.two_rows_mut(jch, jch + 1);
+											rot(c, s, x, y);
+										}
+										let (x, y) = H
+											.rb_mut()
+											.get_mut(.., jch - 1..ilastm + 1)
+											.two_rows_mut(jch, jch + 1);
+										rot(c, s, x, y);
+										if let Some(mut Q) = Q.rb_mut() {
+											let (x, y) = Q.rb_mut().two_cols_mut(jch, jch + 1);
+											trot(c, -s, x, y);
+										}
+										let (c, s, r) = lapack_lartg_c64(
+											H[(jch + 1, jch)],
+											H[(jch + 1, jch - 1)],
+										);
+										H[(jch + 1, jch)] = r;
+										H[(jch + 1, jch - 1)] = zero();
+										let (x, y) = H
+											.rb_mut()
+											.get_mut(ifrstm..jch + 1, ..)
+											.two_cols_mut(jch, jch - 1);
+										rot(c, s, x.transpose_mut(), y.transpose_mut());
+										let (x, y) = T
+											.rb_mut()
+											.get_mut(ifrstm..jch, ..)
+											.two_cols_mut(jch, jch - 1);
+										rot(c, s, x.transpose_mut(), y.transpose_mut());
+										if let Some(mut Z) = Z.rb_mut() {
+											let (x, y) = Z.rb_mut().two_cols_mut(jch, jch - 1);
+											rot(c, s, x.transpose_mut(), y.transpose_mut());
+										}
+									}
+									break 'goto50;
+								}
+							} else if ilazro {
+								ifirst = j;
+								break 'goto70;
+							}
+						}
+						panic!();
+					}
+					let (c, s, r) =
+						lapack_lartg_c64(H[(ilast, ilast)], H[(ilast, ilast - 1)]);
+					H[(ilast, ilast)] = r;
+					H[(ilast, ilast - 1)] = zero();
+					let (x, y) = H
+						.rb_mut()
+						.get_mut(ifrstm..ilast, ..)
+						.two_cols_mut(ilast, ilast - 1);
+					rot(c, s, x.transpose_mut(), y.transpose_mut());
+					let (x, y) = T
+						.rb_mut()
+						.get_mut(ifrstm..ilast, ..)
+						.two_cols_mut(ilast, ilast - 1);
+					rot(c, s, x.transpose_mut(), y.transpose_mut());
+					if let Some(mut Z) = Z.rb_mut() {
+						let (x, y) = Z.rb_mut().two_cols_mut(ilast, ilast - 1);
+						rot(c, s, x.transpose_mut(), y.transpose_mut());
+					}
+				}
+				let absb = T[(ilast, ilast)].abs();
+				if absb > safmin {
+					let signbc = T[(ilast, ilast)].conj().mul_real(absb.recip());
+					T[(ilast, ilast)] = c64::new(absb, 0.0);
+					if !eigvals_only {
+						zip!(T.rb_mut().get_mut(ifrstm..ilast, ilast))
+							.for_each(|unzip!(x)| *x *= signbc);
+						zip!(H.rb_mut().get_mut(ifrstm..ilast + 1, ilast))
+							.for_each(|unzip!(x)| *x *= signbc);
+					} else {
+						H[(ilast, ilast)] *= signbc;
+					}
+					if let Some(Z) = Z.rb_mut() {
+						zip!(Z.col_mut(ilast)).for_each(|unzip!(x)| *x *= signbc);
+					}
+				} else {
+					T[(ilast, ilast)] = zero();
+				}
+				alpha[ilast] = H[(ilast, ilast)];
+				beta[ilast] = T[(ilast, ilast)];
+				ilast = ilast.wrapping_sub(1);
+				if ilast == usize::MAX || ilast < ilo {
+					break 'main_loop;
+				}
+				iiter = 0;
+				eshift = zero();
+				if eigvals_only {
+					ilastm = ilast;
+					if ifrstm > ilast {
+						ifrstm = ilo;
+					}
+				}
+				continue 'main_loop;
+			}
+			iiter += 1;
+			if eigvals_only {
+				ifrstm = ifirst;
+			}
+			let mut shift;
+			if iiter % 10 != 0 {
+				let u12 = T[(ilast - 1, ilast)].mul_real(bscale)
+					* T[(ilast, ilast)].mul_real(bscale).recip();
+				let ad11 = H[(ilast - 1, ilast - 1)].mul_real(ascale)
+					* T[(ilast - 1, ilast - 1)].mul_real(bscale).recip();
+				let ad21 = H[(ilast, ilast - 1)].mul_real(ascale)
+					* T[(ilast - 1, ilast - 1)].mul_real(bscale).recip();
+				let ad12 = H[(ilast - 1, ilast)].mul_real(ascale)
+					* T[(ilast, ilast)].mul_real(bscale).recip();
+				let ad22 = H[(ilast, ilast)].mul_real(ascale)
+					* T[(ilast, ilast)].mul_real(bscale).recip();
+				let abi22 = ad22 - u12 * ad21;
+				let abi12 = ad12 - u12 * ad11;
+				let ctemp = abi12.sqrt() * ad21.sqrt();
+				shift = abi22;
+				if ctemp != zero() {
+					let x = (ad11 - shift).mul_real(0.5);
+					let temp2 = x.abs1();
+					let temp = ctemp.abs1().max(temp2);
+					let temp_inv = temp.recip();
+					let x_scaled = x.mul_real(temp_inv);
+					let ctemp_scaled = ctemp.mul_real(temp_inv);
+					let mut y = (x_scaled * x_scaled + ctemp_scaled * ctemp_scaled)
+						.sqrt()
+						.mul_real(temp);
+					if temp2 > 0.0
+						&& (x.re / temp2) * y.re + (x.im / temp2) * y.im < 0.0
+					{
+						y = -y;
+					}
+					shift -= ctemp * (ctemp / (x + y));
+				}
+			} else {
+				eshift += H[(ilast, ilast - 1)].mul_real(ascale)
+					* T[(ilast - 1, ilast - 1)].mul_real(bscale).recip();
+				shift = eshift;
+			}
+			let mut istart;
+			let mut ctemp;
+			'goto90: {
+				for j in (ifirst + 1..ilast).rev() {
+					istart = j;
+					ctemp = H[(j, j)].mul_real(ascale) - shift * T[(j, j)].mul_real(bscale);
+					let mut temp = ctemp.abs1();
+					let mut temp2 = ascale * H[(j + 1, j)].abs1();
+					let tempr = temp.max(temp2);
+					if tempr < 1.0 && tempr != 0.0 {
+						temp /= tempr;
+						temp2 /= tempr;
+					}
+					if H[(j, j - 1)].abs1() * temp2 <= temp * atol {
+						break 'goto90;
+					}
+				}
+				istart = ifirst;
+				ctemp = H[(ifirst, ifirst)].mul_real(ascale)
+					- shift * T[(ifirst, ifirst)].mul_real(bscale);
+			}
+			let ctemp2 = H[(istart + 1, istart)].mul_real(ascale);
+			let (mut c, mut s, _) = lapack_lartg_c64(ctemp, ctemp2);
+			for j in istart..ilast {
+				if j > istart {
+					let r;
+					(c, s, r) = lapack_lartg_c64(H[(j, j - 1)], H[(j + 1, j - 1)]);
+					H[(j, j - 1)] = r;
+					H[(j + 1, j - 1)] = zero();
+				}
+				for jc in j..ilastm + 1 {
+					let ctemp = H[(j, jc)].mul_real(c) + H[(j + 1, jc)] * s;
+					H[(j + 1, jc)] = H[(j + 1, jc)].mul_real(c) - H[(j, jc)] * s.conj();
+					H[(j, jc)] = ctemp;
+					let ctemp2 = T[(j, jc)].mul_real(c) + T[(j + 1, jc)] * s;
+					T[(j + 1, jc)] = T[(j + 1, jc)].mul_real(c) - T[(j, jc)] * s.conj();
+					T[(j, jc)] = ctemp2;
+				}
+				if let Some(mut Q) = Q.rb_mut() {
+					for jr in 0..n {
+						let ctemp = Q[(jr, j)].mul_real(c) + Q[(jr, j + 1)] * s.conj();
+						Q[(jr, j + 1)] = Q[(jr, j + 1)].mul_real(c) - Q[(jr, j)] * s;
+						Q[(jr, j)] = ctemp;
+					}
+				}
+				let r;
+				(c, s, r) = lapack_lartg_c64(T[(j + 1, j + 1)], T[(j + 1, j)]);
+				T[(j + 1, j + 1)] = r;
+				T[(j + 1, j)] = zero();
+				for jr in ifrstm..Ord::min(j + 3, ilast + 1) {
+					let ctemp = H[(jr, j + 1)].mul_real(c) + H[(jr, j)] * s;
+					H[(jr, j)] = H[(jr, j)].mul_real(c) - H[(jr, j + 1)] * s.conj();
+					H[(jr, j + 1)] = ctemp;
+				}
+				for jr in ifrstm..j + 1 {
+					let ctemp = T[(jr, j + 1)].mul_real(c) + T[(jr, j)] * s;
+					T[(jr, j)] = T[(jr, j)].mul_real(c) - T[(jr, j + 1)] * s.conj();
+					T[(jr, j + 1)] = ctemp;
+				}
+				if let Some(mut Z) = Z.rb_mut() {
+					for jr in 0..n {
+						let ctemp = Z[(jr, j + 1)].mul_real(c) + Z[(jr, j)] * s;
+						Z[(jr, j)] = Z[(jr, j)].mul_real(c) - Z[(jr, j + 1)] * s.conj();
+						Z[(jr, j + 1)] = ctemp;
+					}
+				}
+			}
+		}
+	}
+	for j in 0..ilo {
+		let absb = T[(j, j)].abs();
+		if absb > safmin {
+			let signbc = T[(j, j)].conj().mul_real(absb.recip());
+			T[(j, j)] = c64::new(absb, 0.0);
+			if !eigvals_only {
+				zip!(T.rb_mut().get_mut(..j - 1, j)).for_each(|unzip!(x)| *x *= signbc);
+				zip!(H.rb_mut().get_mut(..j, j)).for_each(|unzip!(x)| *x *= signbc);
+			} else {
+				H[(j, j)] *= signbc;
+			}
+			if let Some(Z) = Z.rb_mut() {
+				zip!(Z.col_mut(j)).for_each(|unzip!(x)| *x *= signbc);
+			}
+		} else {
+			T[(j, j)] = zero();
+		}
+		alpha[j] = H[(j, j)];
+		beta[j] = T[(j, j)];
 	}
 }
 fn chase_bulge_1x1<T: ComplexField>(
@@ -1209,15 +1588,15 @@ pub fn hessenberg_to_qz<T: ComplexField>(
 /// contract. The caller is responsible for reducing `(A, B)` to generalized
 /// Hessenberg form and for passing the active block returned by balancing.
 #[track_caller]
-pub fn hessenberg_to_qz_lapack_active<T: ComplexField>(
+pub fn hessenberg_to_qz_lapack_active(
 	ilo: usize,
 	ihi: usize,
-	A: MatMut<'_, T>,
-	B: MatMut<'_, T>,
-	Q: Option<MatMut<'_, T>>,
-	Z: Option<MatMut<'_, T>>,
-	alpha: ColMut<'_, T>,
-	beta: ColMut<'_, T>,
+	A: MatMut<'_, c64>,
+	B: MatMut<'_, c64>,
+	Q: Option<MatMut<'_, c64>>,
+	Z: Option<MatMut<'_, c64>>,
+	alpha: ColMut<'_, c64>,
+	beta: ColMut<'_, c64>,
 	eigenvectors: linalg::evd::ComputeEigenvectors,
 	par: Par,
 	params: GeneralizedSchurParams,
@@ -1244,7 +1623,7 @@ pub fn hessenberg_to_qz_lapack_active<T: ComplexField>(
 	if n == 0 {
 		return;
 	}
-	hessenberg_to_qz_blocked(
+	hessenberg_to_qz_unblocked_lapack_active_c64(
 		ilo,
 		ihi,
 		A,
@@ -1254,10 +1633,8 @@ pub fn hessenberg_to_qz_lapack_active<T: ComplexField>(
 		alpha,
 		beta,
 		eigvals_only,
-		par,
-		params,
-		stack,
 	);
+	_ = (par, params, stack);
 }
 fn hessenberg_to_qz_blocked<T: ComplexField>(
 	ilo: usize,

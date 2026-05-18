@@ -1,7 +1,10 @@
 use dyn_stack::{MemBuffer, MemStack};
 use faer::diag::Diag;
 use faer::linalg::evd::ComputeEigenvectors;
-use faer::linalg::gevd::{gevd_cplx, gevd_cplx_lapack_active_qz, gevd_scratch, GevdParams};
+use faer::linalg::gevd::{
+    gevd_cplx, gevd_cplx_lapack_active_hessenberg_only, gevd_cplx_lapack_active_qr_only,
+    gevd_cplx_lapack_active_qz, gevd_scratch, GevdParams,
+};
 use faer::prelude::ReborrowMut;
 use faer::{c64, Mat, Par, Spec};
 use ndarray::{Array1, Array2};
@@ -30,7 +33,7 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() != 5 && args.len() != 6 {
         eprintln!(
-            "usage: bo-faer-gevd A.npy B.npy output_dir compute_vectors(0|1) [auto|unblocked|active-qz]"
+            "usage: bo-faer-gevd A.npy B.npy output_dir compute_vectors(0|1) [auto|unblocked|active-qz|hessenberg-only|qr-only]"
         );
         std::process::exit(2);
     }
@@ -60,7 +63,7 @@ fn main() {
     let mut params = Spec::<GevdParams, c64>::default();
     match mode {
         "auto" => {}
-        "unblocked" | "active-qz" => {
+        "unblocked" | "active-qz" | "hessenberg-only" | "qr-only" => {
             // LAPACK's ZHGEQZ path is unblocked. faer defaults to a blocked
             // AED/multishift path for n=156, so this switch isolates whether
             // the BO Darwin mismatch is in blocking/AED or in the base QZ logic.
@@ -76,26 +79,54 @@ fn main() {
         Par::Seq,
         params,
     ));
-    if mode == "active-qz" {
+    if mode == "active-qz" || mode == "hessenberg-only" || mode == "qr-only" {
         let active = fs::read_to_string(out_dir.join("active_block.txt"))
             .expect("read active_block.txt for active-qz mode");
         let mut parts = active.split_whitespace();
         let ilo = parts.next().expect("active ilo").parse::<usize>().expect("parse ilo");
         let ihi = parts.next().expect("active ihi").parse::<usize>().expect("parse ihi");
-        gevd_cplx_lapack_active_qz(
-            ilo,
-            ihi,
-            a_mat.as_mut(),
-            b_mat.as_mut(),
-            alpha.rb_mut(),
-            beta.rb_mut(),
-            if compute_vectors { Some(left.as_mut()) } else { None },
-            if compute_vectors { Some(right.as_mut()) } else { None },
-            Par::Seq,
-            MemStack::new(&mut buffer),
-            params,
-        )
-        .expect("faer active-qz failed");
+        if mode == "hessenberg-only" {
+            gevd_cplx_lapack_active_hessenberg_only(
+                ilo,
+                ihi,
+                a_mat.as_mut(),
+                b_mat.as_mut(),
+                if compute_vectors { Some(left.as_mut()) } else { None },
+                if compute_vectors { Some(right.as_mut()) } else { None },
+                Par::Seq,
+                MemStack::new(&mut buffer),
+                params,
+            )
+            .expect("faer hessenberg-only failed");
+        } else if mode == "qr-only" {
+            gevd_cplx_lapack_active_qr_only(
+                ilo,
+                ihi,
+                a_mat.as_mut(),
+                b_mat.as_mut(),
+                if compute_vectors { Some(left.as_mut()) } else { None },
+                if compute_vectors { Some(right.as_mut()) } else { None },
+                Par::Seq,
+                MemStack::new(&mut buffer),
+                params,
+            )
+            .expect("faer qr-only failed");
+        } else {
+            gevd_cplx_lapack_active_qz(
+                ilo,
+                ihi,
+                a_mat.as_mut(),
+                b_mat.as_mut(),
+                alpha.rb_mut(),
+                beta.rb_mut(),
+                if compute_vectors { Some(left.as_mut()) } else { None },
+                if compute_vectors { Some(right.as_mut()) } else { None },
+                Par::Seq,
+                MemStack::new(&mut buffer),
+                params,
+            )
+            .expect("faer active-qz failed");
+        }
     } else {
         gevd_cplx(
             a_mat.as_mut(),

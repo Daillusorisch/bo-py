@@ -832,11 +832,182 @@ pub fn generalized_hessenberg_lapack_active<T: ComplexField>(
 				make_givens(B[(jrow, jrow)].copy(), B[(jrow, jrow - 1)].copy());
 			B[(jrow, jrow)] = r;
 			B[(jrow, jrow - 1)] = zero();
-			let (x, y) = A.rb_mut().two_cols_mut(jrow, jrow - 1);
+			let (x, y) = A
+				.rb_mut()
+				.get_mut(..ihi + 1, ..)
+				.two_cols_mut(jrow, jrow - 1);
 			rot(c.copy(), s.copy(), x.transpose_mut(), y.transpose_mut());
 			let (x, y) =
 				B.rb_mut().get_mut(..jrow, ..).two_cols_mut(jrow, jrow - 1);
 			rot(c.copy(), s.copy(), x.transpose_mut(), y.transpose_mut());
+			if let Some(mut Z) = Z.rb_mut() {
+				let (x, y) = Z.rb_mut().two_cols_mut(jrow, jrow - 1);
+				rot(c, s, x.transpose_mut(), y.transpose_mut());
+			}
+		}
+	}
+}
+
+pub(crate) fn lapack_lartg_c64(f: crate::c64, g: crate::c64) -> (f64, crate::c64, crate::c64) {
+	if g == zero() {
+		(1.0, zero(), f)
+	} else if f == zero() {
+		if g.re == 0.0 {
+			let r = g.im.abs();
+			(0.0, g.conj().mul_real(r.recip()), crate::c64::new(r, 0.0))
+		} else if g.im == 0.0 {
+			let r = g.re.abs();
+			(0.0, g.conj().mul_real(r.recip()), crate::c64::new(r, 0.0))
+		} else {
+			let g1 = g.re.abs().max(g.im.abs());
+			let rtmin = f64::MIN_POSITIVE.sqrt();
+			let rtmax = (f64::MAX / 2.0).sqrt();
+			if g1 > rtmin && g1 < rtmax {
+				let g2 = g.re * g.re + g.im * g.im;
+				let d = g2.sqrt();
+				(0.0, g.conj().mul_real(d.recip()), crate::c64::new(d, 0.0))
+			} else {
+				let u = f64::MAX.min(f64::MIN_POSITIVE.max(g1));
+				let gs = g.mul_real(u.recip());
+				let g2 = gs.re * gs.re + gs.im * gs.im;
+				let d = g2.sqrt();
+				(0.0, gs.conj().mul_real(d.recip()), crate::c64::new(d * u, 0.0))
+			}
+		}
+	} else {
+		let f1 = f.re.abs().max(f.im.abs());
+		let g1 = g.re.abs().max(g.im.abs());
+		let rtmin = f64::MIN_POSITIVE.sqrt();
+		let rtmax = (f64::MAX / 4.0).sqrt();
+		if f1 > rtmin && f1 < rtmax && g1 > rtmin && g1 < rtmax {
+			let f2 = f.re * f.re + f.im * f.im;
+			let g2 = g.re * g.re + g.im * g.im;
+			let h2 = f2 + g2;
+			if f2 >= h2 * f64::MIN_POSITIVE {
+				let c = (f2 / h2).sqrt();
+				let r = f.mul_real(c.recip());
+				let rtmax = rtmax * 2.0;
+				let s = if f2 > rtmin && h2 < rtmax {
+					g.conj() * f.mul_real((f2 * h2).sqrt().recip())
+				} else {
+					g.conj() * r.mul_real(h2.recip())
+				};
+				(c, s, r)
+			} else {
+				let d = (f2 * h2).sqrt();
+				let c = f2 / d;
+				let r = if c >= f64::MIN_POSITIVE {
+					f.mul_real(c.recip())
+				} else {
+					f.mul_real(h2 / d)
+				};
+				let s = g.conj() * f.mul_real(d.recip());
+				(c, s, r)
+			}
+		} else {
+			let u = f64::MAX.min(f64::MIN_POSITIVE.max(f1.max(g1)));
+			let gs = g.mul_real(u.recip());
+			let g2 = gs.re * gs.re + gs.im * gs.im;
+			let (w, fs, f2, h2) = if f1 / u < rtmin {
+				let v = f64::MAX.min(f64::MIN_POSITIVE.max(f1));
+				let w = v / u;
+				let fs = f.mul_real(v.recip());
+				let f2 = fs.re * fs.re + fs.im * fs.im;
+				(w, fs, f2, f2 * w * w + g2)
+			} else {
+				let fs = f.mul_real(u.recip());
+				let f2 = fs.re * fs.re + fs.im * fs.im;
+				(1.0, fs, f2, f2 + g2)
+			};
+			let (mut c, r, s) = if f2 >= h2 * f64::MIN_POSITIVE {
+				let c = (f2 / h2).sqrt();
+				let r = fs.mul_real(c.recip());
+				let rtmax = rtmax * 2.0;
+				let s = if f2 > rtmin && h2 < rtmax {
+					gs.conj() * fs.mul_real((f2 * h2).sqrt().recip())
+				} else {
+					gs.conj() * r.mul_real(h2.recip())
+				};
+				(c, r, s)
+			} else {
+				let d = (f2 * h2).sqrt();
+				let c = f2 / d;
+				let r = if c >= f64::MIN_POSITIVE {
+					fs.mul_real(c.recip())
+				} else {
+					fs.mul_real(h2 / d)
+				};
+				let s = gs.conj() * fs.mul_real(d.recip());
+				(c, r, s)
+			};
+			c *= w;
+			(c, s, r.mul_real(u))
+		}
+	}
+}
+
+/// BO QZ lab variant of ZGGHRD specialized to complex64. This mirrors the
+/// unblocked LAPACK loop and uses LAPACK's ZLARTG convention so singular
+/// pencils see the same zero structure before QZ.
+pub fn generalized_hessenberg_lapack_active_c64(
+	ilo: usize,
+	ihi: usize,
+	A: MatMut<'_, crate::c64>,
+	B: MatMut<'_, crate::c64>,
+	Q: Option<MatMut<'_, crate::c64>>,
+	Z: Option<MatMut<'_, crate::c64>>,
+) {
+	let mut A = A;
+	let mut B = B;
+	let mut Q = Q;
+	let mut Z = Z;
+	let n = A.nrows();
+	assert!(all(
+		A.nrows() == n,
+		A.ncols() == n,
+		B.nrows() == n,
+		B.ncols() == n,
+		ilo <= ihi,
+		ihi < n,
+	));
+	if ihi <= ilo + 1 {
+		return;
+	}
+	for jcol in 0..n - 1 {
+		for jrow in jcol + 1..n {
+			B[(jrow, jcol)] = zero();
+		}
+	}
+	for jcol in ilo..ihi - 1 {
+		for jrow in (jcol + 2..ihi + 1).rev() {
+			let (c, s, r) = lapack_lartg_c64(A[(jrow - 1, jcol)], A[(jrow, jcol)]);
+			A[(jrow - 1, jcol)] = r;
+			A[(jrow, jcol)] = zero();
+			let (x, y) = A
+				.rb_mut()
+				.get_mut(.., jcol + 1..)
+				.two_rows_mut(jrow - 1, jrow);
+			rot(c, s, x, y);
+			let (x, y) = B
+				.rb_mut()
+				.get_mut(.., jrow - 1..)
+				.two_rows_mut(jrow - 1, jrow);
+			rot(c, s, x, y);
+			if let Some(mut Q) = Q.rb_mut() {
+				let (x, y) = Q.rb_mut().two_cols_mut(jrow - 1, jrow);
+				rot(c, s.conj(), x.transpose_mut(), y.transpose_mut());
+			}
+			let (c, s, r) = lapack_lartg_c64(B[(jrow, jrow)], B[(jrow, jrow - 1)]);
+			B[(jrow, jrow)] = r;
+			B[(jrow, jrow - 1)] = zero();
+			let (x, y) = A
+				.rb_mut()
+				.get_mut(..ihi + 1, ..)
+				.two_cols_mut(jrow, jrow - 1);
+			rot(c, s, x.transpose_mut(), y.transpose_mut());
+			let (x, y) =
+				B.rb_mut().get_mut(..jrow, ..).two_cols_mut(jrow, jrow - 1);
+			rot(c, s, x.transpose_mut(), y.transpose_mut());
 			if let Some(mut Z) = Z.rb_mut() {
 				let (x, y) = Z.rb_mut().two_cols_mut(jrow, jrow - 1);
 				rot(c, s, x.transpose_mut(), y.transpose_mut());
