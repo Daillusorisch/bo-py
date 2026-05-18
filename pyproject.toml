@@ -1,5 +1,5 @@
 [tool.uv.workspace]
-members = ["bo", "wavek"]
+members = ["bo", "wavek", "qz_triton"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
