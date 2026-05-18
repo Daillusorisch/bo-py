@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
-from bo.backends.jax import build_sparse_em3d_matrix
+import pytest
 from bo.solvers.base import _solve_eigenvalues
 from bo.solvers.em3d import build_em3d_matrix
+from conftest import FIXTURES_DIR
+
+JIN2024_MATLAB_FIXTURE = Path(FIXTURES_DIR) / "jin2024_matlab_results.mat"
 
 
+@pytest.mark.backend("numpy")
 def test_jin2024_numpy_backend_matches_matlab_export():
     import importlib.util
     from pathlib import Path
@@ -20,7 +26,7 @@ def test_jin2024_numpy_backend_matches_matlab_export():
     assert spec.loader is not None
     spec.loader.exec_module(jin)
 
-    matlab = scipy.io.loadmat("output/jin2024_matlab_results.mat")
+    matlab = scipy.io.loadmat(JIN2024_MATLAB_FIXTURE)
     ml_k = np.ravel(matlab["k_norm"])
     idx = int(np.argmin(np.abs(ml_k - 0.19)))
 
@@ -52,11 +58,13 @@ def test_jin2024_numpy_backend_matches_matlab_export():
     assert abs(mode.imag - float(np.ravel(matlab["wi_n"])[idx])) < 5e-5
 
 
+@pytest.mark.backend("jax")
 def test_jin2024_jax_backend_matches_matlab_export():
     import importlib.util
     from pathlib import Path
 
     import scipy.io
+    from bo.backends.jax import build_sparse_em3d_matrix
 
     path = Path("examples/reproduce_jin2024.py").resolve()
     spec = importlib.util.spec_from_file_location("reproduce_jin2024", path)
@@ -64,7 +72,7 @@ def test_jin2024_jax_backend_matches_matlab_export():
     assert spec.loader is not None
     spec.loader.exec_module(jin)
 
-    matlab = scipy.io.loadmat("output/jin2024_matlab_results.mat")
+    matlab = scipy.io.loadmat(JIN2024_MATLAB_FIXTURE)
     ml_k = np.ravel(matlab["k_norm"])
     idx = int(np.argmin(np.abs(ml_k - 0.19)))
 
