@@ -342,7 +342,6 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 [[package]]
 name = "faer"
 version = "0.24.0"
-source = "git+https://github.com/sarah-quinones/faer-rs?rev=618b567f508604ae08f99460a9404a1a8b2b75ea#618b567f508604ae08f99460a9404a1a8b2b75ea"
 dependencies = [
  "bytemuck",
  "dyn-stack",
@@ -367,7 +366,6 @@ dependencies = [
 [[package]]
 name = "faer-traits"
 version = "0.24.0"
-source = "git+https://github.com/sarah-quinones/faer-rs?rev=618b567f508604ae08f99460a9404a1a8b2b75ea#618b567f508604ae08f99460a9404a1a8b2b75ea"
 dependencies = [
  "bytemuck",
  "dyn-stack",

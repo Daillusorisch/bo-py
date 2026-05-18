@@ -174,7 +174,13 @@ def run_faer(
     case_dir: Path,
     compute_vectors: bool,
     mode: str,
+    active_block: tuple[int, int] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    if active_block is not None:
+        (case_dir / "active_block.txt").write_text(
+            f"{active_block[0]} {active_block[1]}\n",
+            encoding="utf-8",
+        )
     subprocess.run(
         [
             "cargo",
@@ -248,7 +254,11 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--theta", type=float, default=30.0)
     parser.add_argument("--vectors", action="store_true")
-    parser.add_argument("--faer-mode", choices=["auto", "unblocked"], default="auto")
+    parser.add_argument(
+        "--faer-mode",
+        choices=["auto", "unblocked", "active-qz"],
+        default="auto",
+    )
     parser.add_argument("--permute", action="store_true")
     parser.add_argument("--active-only", action="store_true")
     args = parser.parse_args()
@@ -289,6 +299,7 @@ def main() -> None:
             case_dir,
             compute_vectors=args.vectors,
             mode=args.faer_mode,
+            active_block=(ilo, ihi) if args.faer_mode == "active-qz" else None,
         )
 
     scipy_omega = finite_omega(scipy_alpha, scipy_beta)

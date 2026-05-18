@@ -55,3 +55,10 @@ calls `ZGGBAL('P')` to isolate eigenvalues, reduces only the active block, and
 then calls `ZHGEQZ`. A partial permutation-only experiment is not sufficient to
 recover LAPACK behavior, so the next target is direct alignment of the
 `ZHGEQZ` deflation and zero-`beta` handling rules.
+
+The local `faer_src/` fork adds an experimental active-block path that applies
+permutation, active-block QR/Hessenberg, and active-block QZ. This still reports
+`154` finite and `2` infinite modes on the Darwin case, while keeping tiny
+homogeneous residuals. That narrows the remaining mismatch to the complex QZ
+iteration/deflation rules themselves rather than the surrounding active-block
+pipeline.
