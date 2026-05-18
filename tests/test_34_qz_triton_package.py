@@ -12,6 +12,15 @@ from qz_triton.reference import (
 )
 from qz_triton.runtime import triton_available
 
+import qz_triton
+
+
+def test_public_import_does_not_import_torch():
+    import sys
+
+    assert "torch" not in sys.modules
+    assert "generalized_hessenberg_active_gpu" in qz_triton.__all__
+
 
 def test_lapack_lartg_annihilates_second_component():
     samples = [
@@ -76,6 +85,25 @@ def test_triton_rotation_kernels_match_reference():
     apply_col_rotation(expected, 8, 1, c, s, start_row=2, stop_row=8)
     actual = rotate_cols(matrix, 8, 1, c, s, start_row=2, stop_row=8)
     np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.skipif(not triton_available(), reason="requires Triton and CUDA")
+def test_triton_lartg_coefficients_match_reference():
+    from qz_triton.kernels import lapack_lartg_coeffs, to_planes
+
+    matrix = np.asarray(
+        [
+            [1.2 - 0.4j, -0.3 + 0.8j],
+            [-0.7 + 2.0j, 0.5 - 1.1j],
+        ],
+        dtype=np.complex128,
+    )
+    real, imag = to_planes(matrix)
+
+    coeffs = np.asarray(lapack_lartg_coeffs(real, imag, 0, 0, 1, 0))
+    c, s, r = lapack_lartg(matrix[0, 0], matrix[1, 0])
+    expected = np.asarray([c, s.real, s.imag, r.real, r.imag])
+    np.testing.assert_allclose(coeffs, expected, rtol=1e-12, atol=1e-12)
 
 
 @pytest.mark.skipif(not triton_available(), reason="requires Triton and CUDA")

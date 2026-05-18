@@ -8,29 +8,31 @@ class TritonUnavailableError(RuntimeError):
 
 
 def triton_available() -> bool:
-    """Return whether Triton and a CUDA-capable torch runtime are importable."""
+    """Return whether JAX-Triton and a CUDA-capable JAX runtime are importable."""
     try:
-        import torch
+        import jax
+        import jax_triton  # noqa: F401
         import triton  # noqa: F401
     except Exception:
         return False
     try:
-        return bool(torch.cuda.is_available())
+        return any(device.platform == "gpu" for device in jax.devices())
     except Exception:
         return False
 
 
 def require_triton():
-    """Import optional GPU dependencies or raise a clear package-level error."""
+    """Import JAX-Triton dependencies or raise a clear package-level error."""
     try:
-        import torch
+        import jax
+        import jax.numpy as jnp
+        import jax_triton as jt
         import triton
         import triton.language as tl
     except Exception as exc:  # pragma: no cover - environment dependent
         raise TritonUnavailableError(
-            "qz-triton GPU kernels require the optional 'gpu' dependencies: "
-            "torch and triton"
+            "qz-triton GPU kernels require jax, jax-triton, and triton to be installed"
         ) from exc
-    if not torch.cuda.is_available():  # pragma: no cover - environment dependent
-        raise TritonUnavailableError("qz-triton GPU kernels require a CUDA device")
-    return torch, triton, tl
+    if not any(device.platform == "gpu" for device in jax.devices()):  # pragma: no cover
+        raise TritonUnavailableError("qz-triton GPU kernels require a JAX CUDA device")
+    return jax, jnp, jt, triton, tl
