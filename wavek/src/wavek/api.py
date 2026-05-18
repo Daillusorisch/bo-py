@@ -45,7 +45,6 @@ def find_k_for_observation(
         derived,
         J=sim.j_poles,
         N_default=sim.harmonics,
-        iem=sim.model_id,
         **find_k_kwargs,
     )
 
@@ -63,7 +62,6 @@ def find_k(
     do_classify: bool = True,
     J: int = 8,
     N_default: int = 1,
-    iem: int = 1,
 ) -> list[dict[str, Any]]:
     """Find candidate wave vectors k for observed frequency omega.
 
@@ -80,8 +78,6 @@ def find_k(
         do_classify: Enable branch classification via polarization.
         J: J-pole order for the dispersion solver.
         N_default: Number of gyro-harmonics.
-        iem: EM solver mode (1=full, 2=Darwin).
-
     Returns:
         List of solution dicts with keys:
             k_par, k_perp, k_mag, theta_deg,
@@ -126,7 +122,6 @@ def find_k(
             theta_range=theta_range,
             J=J,
             N_default=N_default,
-            iem=iem,
         )
 
         if refine and seeds:
@@ -136,7 +131,6 @@ def find_k(
                 plasma,
                 J=J,
                 N_default=N_default,
-                iem=iem,
             )
         else:
             solutions = [
@@ -158,7 +152,7 @@ def find_k(
             ]
 
         if do_classify:
-            classify_all(solutions, w_obs, plasma, J=J, N_default=N_default, iem=iem)
+            classify_all(solutions, w_obs, plasma, J=J, N_default=N_default)
 
         for sol in solutions:
             pol = sol.polarization or {}

@@ -68,7 +68,7 @@ def main():
         theta_deg=30.0,
         J=8,
         N=3,
-        imethod=1,
+        assembly_method="magnetized_correction",
         backend="numpy",
     )
     py_wr = omega_r / wn
@@ -79,7 +79,7 @@ def main():
         theta_deg=30.0,
         J=8,
         N=3,
-        imethod=1,
+        assembly_method="magnetized_correction",
         backend="jax",
     )
     jax_wr = jax_omega_r / wn

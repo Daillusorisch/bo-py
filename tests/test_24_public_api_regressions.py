@@ -86,6 +86,21 @@ def test_wavek_parallel_coordinates_match_bo_parallel_root():
     assert result["residual"] < 1e-6
 
 
+def test_jax_dense_em3d_eigvals_function_runs_single_point():
+    from bo.backends.jax import make_dense_em3d_eigvals_function
+
+    _config, plasma, _wn, kn = plasma_setup_from_config(
+        "examples/es1d_beam/parameters.toml",
+        "total_wp",
+    )
+
+    solve = make_dense_em3d_eigvals_function(plasma, J=8, N_default=1)
+    omega = np.asarray(solve(1e-30, 0.01 * kn))
+
+    assert omega.size > 0
+    assert np.isfinite(omega).all()
+
+
 def test_compute_polarization_kinetic_does_not_raise():
     from bo.post.polarization import compute_polarization
 
@@ -102,7 +117,7 @@ def test_compute_polarization_kinetic_does_not_raise():
         Ns_list=np.array([1]),
         J=1,
         S=1,
-        iem=1,
+        model="em3d",
         SNJ1=snj1,
         SNJ3=snj3,
         ids0=np.array([1]),

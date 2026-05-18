@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+
+from bo.core.semantics import (
+    BackendName,
+    EM3DAssemblyMethod,
+    ScanAxis,
+    SolverModel,
+    legacy_model_id,
+    normalize_em3d_assembly_method,
+)
 
 
 def _default_units():
@@ -81,15 +89,22 @@ class SolverConfig:
         BO backend model selection.
     """
 
-    model: Literal["em3d", "es3d", "darwin", "fluid"] = "em3d"
-    backend: Literal["numpy", "jax"] = "numpy"
+    model: SolverModel = "em3d"
+    backend: BackendName = "numpy"
     harmonics: int = 3
     j_poles: int = 8
-    method: Literal[0, 1] = 1
+    assembly_method: EM3DAssemblyMethod = "magnetized_correction"
 
-    def model_id(self) -> int:
-        """Return the backend integer solver mode."""
-        return {"es3d": 0, "em3d": 1, "darwin": 2, "fluid": 3}[self.model]
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "assembly_method",
+            normalize_em3d_assembly_method(self.assembly_method),
+        )
+
+    def legacy_model_id(self) -> int:
+        """Return the legacy integer solver code for MATLAB fixtures."""
+        return legacy_model_id(self.model)
 
 
 @dataclass(frozen=True)
@@ -101,20 +116,20 @@ class ScanConfig:
 
     Formula:
         ``a_range`` and ``b_range`` are (start, stop, step) triples for
-        parameter codes ``parameter_a`` and ``parameter_b``.
+        ``axis_a`` and ``axis_b`` name the scan axes.
 
     Units:
         Ranges use the normalized scan units expected by existing BO configs.
 
     Branch assumptions:
-        This layer preserves backend parameter codes for now.
+        Legacy TOML scan-axis codes are converted at the config loader boundary.
 
     Reference:
         Current BO scan-grid semantics.
     """
 
-    parameter_a: int = 1
-    parameter_b: int = 1
+    axis_a: ScanAxis = "wavenumber"
+    axis_b: ScanAxis = "wavenumber"
     a_range: tuple[float, float, float] = (0.01, 1.0, 0.01)
     b_range: tuple[float, float, float] = (0.0, 0.0, 1.0)
     log_a: bool = False

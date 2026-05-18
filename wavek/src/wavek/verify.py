@@ -15,7 +15,6 @@ def verify_root(
     *,
     J: int = 8,
     N_default: int = 1,
-    iem: int = 1,
     tolerance: float = 1e-3,
 ) -> dict:
     """Verify that (k, omega) satisfies the dispersion relation.
@@ -37,7 +36,6 @@ def verify_root(
         plasma,
         J=J,
         N_default=N_default,
-        iem=iem,
     )
     M_np = np.asarray(M)
     w = scipy.linalg.eigvals(M_np)
@@ -113,9 +111,6 @@ def verify_grid_coverage(
             dist_to_nearest_grid: float — distance to nearest grid point
     """
     from wavek.grid import compute_k_range, make_polar_grid
-
-    if "iem" not in kwargs:
-        kwargs["iem"] = 1
 
     k_range = compute_k_range(plasma, abs(omega))
     ks, thetas, k_par_perp = make_polar_grid(k_range, abs(omega), n_k, n_theta)

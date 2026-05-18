@@ -3,15 +3,29 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol, TypeAlias
 
 import numpy as np
 from scipy.sparse import csr_matrix, lil_matrix
 from scipy.sparse import eye as speye
 from scipy.special import iv as besseli
 
+from bo.core.semantics import EM3DAssemblyMethod, EM3DFormulation
 from bo.utils.integrals import funAn, funBn, funCn
 from bo.utils.jpole import get_jpole_coeffs
+
+ArrayScalar: TypeAlias = Any
+PoleTensorValueTuple: TypeAlias = tuple[
+    ArrayScalar,
+    ArrayScalar,
+    ArrayScalar,
+    ArrayScalar,
+    ArrayScalar,
+    ArrayScalar,
+    ArrayScalar,
+    ArrayScalar,
+    ArrayScalar,
+]
 
 
 @dataclass(frozen=True)
@@ -93,7 +107,7 @@ class UnmagnetizedPoleInputs:
 
     kx: float
     kz: float
-    k: float
+    k: float | complex
     kv2: float
     kv: float
     vt_perp: float
@@ -140,14 +154,23 @@ class HarmonicCoefficients:
         ``bo_em3d_matrix.m`` coefficient setup before p11snj..p33snj.
     """
 
-    An: float
-    Bn: float
-    Cn: float
-    An0: float
-    Bn0: float
-    Cn0: float
+    An: float | complex
+    Bn: float | complex
+    Cn: float | complex
+    An0: float | complex
+    Bn0: float | complex
+    Cn0: float | complex
 
-    def as_tuple(self) -> tuple[float, float, float, float, float, float]:
+    def as_tuple(
+        self,
+    ) -> tuple[
+        float | complex,
+        float | complex,
+        float | complex,
+        float | complex,
+        float | complex,
+        float | complex,
+    ]:
         """Return coefficients in legacy An,Bn,Cn,An0,Bn0,Cn0 order.
 
         Role:
@@ -578,6 +601,95 @@ def integral_harmonic_coefficients(
     )
 
 
+def magnetized_pole_tensor_values(
+    n: int,
+    wcs: ArrayScalar,
+    kx: ArrayScalar,
+    kz: ArrayScalar,
+    vt_perp: ArrayScalar,
+    vt_parallel: ArrayScalar,
+    drift_x: ArrayScalar,
+    drift_y: ArrayScalar,
+    drift_z: ArrayScalar,
+    collision_frequency: ArrayScalar,
+    pole: ArrayScalar,
+    An: ArrayScalar,
+    Bn: ArrayScalar,
+    Cn: ArrayScalar,
+    An0: ArrayScalar,
+    Bn0: ArrayScalar,
+    Cn0: ArrayScalar,
+) -> PoleTensorValueTuple:
+    """Return p11..p33 for one magnetized EM3D pole contribution."""
+    n_omega = n * wcs
+    q = n_omega / kx
+    q_plus_ux = q + drift_x
+    vt_perp2 = vt_perp**2
+
+    p11 = q_plus_ux * (
+        q * (n_omega + kx * drift_x - 1j * collision_frequency) * An / vt_perp2
+        + An0 * q_plus_ux * kz * pole / vt_parallel
+    )
+    p12 = q_plus_ux * (
+        drift_y * (n_omega * An / vt_perp2 + An0 * kz * pole / vt_parallel)
+        + 1j
+        * (
+            (n_omega - 1j * collision_frequency) * Bn / vt_perp
+            + Bn0 * vt_perp / vt_parallel * kz * pole
+        )
+    )
+    p21 = (
+        q
+        * (n_omega + kx * drift_x - 1j * collision_frequency)
+        * (-1j * vt_perp * Bn + drift_y * An)
+        / vt_perp2
+        + q_plus_ux / vt_parallel * (-1j * vt_perp * Bn0 + drift_y * An0) * kz * pole
+    )
+    p22 = (
+        drift_y * n_omega * (-1j * vt_perp * Bn + drift_y * An) / vt_perp2
+        + drift_y * (-1j * vt_perp * Bn0 + drift_y * An0) / vt_parallel * kz * pole
+        + (n_omega - 1j * collision_frequency) * (Cn + 1j * drift_y * Bn / vt_perp)
+        + vt_perp / vt_parallel * (vt_perp * Cn0 + 1j * drift_y * Bn0) * kz * pole
+    )
+    p13 = q_plus_ux * (
+        n_omega * (pole * vt_parallel + drift_z) * An / vt_perp2
+        + An0 * (kz * pole**2 + (kz * drift_z - 1j * collision_frequency) / vt_parallel * pole)
+    )
+    p31 = (
+        q
+        * (n_omega + kx * drift_x - 1j * collision_frequency)
+        * (pole * vt_parallel + drift_z)
+        * An
+        / vt_perp2
+        + An0 * q_plus_ux * (pole + drift_z / vt_parallel) * kz * pole
+    )
+    p23 = (
+        (drift_y * An - 1j * vt_perp * Bn)
+        * (pole * vt_parallel + drift_z)
+        * n_omega
+        / vt_perp2
+        + (drift_y * An0 - 1j * vt_perp * Bn0)
+        * (kz * pole + (kz * drift_z - 1j * collision_frequency) / vt_parallel)
+        * pole
+    )
+    p32 = (
+        drift_y * (n_omega * An * pole * vt_parallel / vt_perp2 + An0 * kz * pole**2)
+        + drift_y * drift_z * (n_omega * An / vt_perp2 + An0 * kz * pole / vt_parallel)
+        + 1j
+        * (
+            (n_omega - 1j * collision_frequency) * Bn * vt_parallel / vt_perp
+            + Bn0 * kz * vt_perp * pole
+        )
+        * (pole + drift_z / vt_parallel)
+    )
+    p33 = (
+        n_omega * (vt_parallel**2 * pole + vt_parallel * drift_z) * An / vt_perp2
+        + An0 * pole * (pole * kz * vt_parallel + (kz * drift_z - 1j * collision_frequency))
+    ) * (pole + drift_z / vt_parallel)
+
+    return (p11, p12, p13, p21, p22, p23, p31, p32, p33)
+
+
 def magnetized_pole_tensor(inputs: MagnetizedPoleInputs) -> PoleTensor:
     """Compute p11..p33 for one magnetized EM3D pole contribution.
 
@@ -652,169 +764,161 @@ def magnetized_pole_tensor(inputs: MagnetizedPoleInputs) -> PoleTensor:
     Reference:
         MATLAB ``bo_em3d_matrix.m`` magnetized-species p11snj..p33snj block.
     """
-    n_omega = inputs.n * inputs.wcs
-    q = n_omega / inputs.kx
-    q_plus_ux = q + inputs.drift_x
-    pole = inputs.pole
-    vt_perp2 = inputs.vt_perp**2
-
-    # p11 maps Ex -> Jx. It contains the perpendicular cyclotron response
-    # q*(n*Omega + kx*ux - i*nu)*An/vtp^2 plus the zero-ring branch correction
-    # An0*(q+ux)*kz*zeta/vtz. The leading (q+ux) converts the harmonic velocity
-    # response into x-directed current.
-    p11 = q_plus_ux * (
-        q
-        * (n_omega + inputs.kx * inputs.drift_x - 1j * inputs.collision_frequency)
-        * inputs.An
-        / vt_perp2
-        + inputs.An0 * q_plus_ux * inputs.kz * pole / inputs.vt_parallel
-    )
-
-    # p12 maps Ey -> Jx. The first term is y-drift coupling to the An response:
-    # uy*(n*Omega*An/vtp^2 + An0*kz*zeta/vtz). The imaginary term is the
-    # gyrotropic Bn contribution and its zero-ring correction Bn0.
-    p12 = q_plus_ux * (
-        inputs.drift_y
-        * (n_omega * inputs.An / vt_perp2 + inputs.An0 * inputs.kz * pole / inputs.vt_parallel)
-        + 1j
-        * (
-            (n_omega - 1j * inputs.collision_frequency) * inputs.Bn / inputs.vt_perp
-            + inputs.Bn0 * inputs.vt_perp / inputs.vt_parallel * inputs.kz * pole
-        )
-    )
-
-    # p21 maps Ex -> Jy. It is the y-current counterpart to p12, but it is not
-    # symmetric because the x response starts from q while the zero-ring term
-    # starts from q+ux:
-    # q*(n*Omega+kx*ux-i*nu)*(-i*vtp*Bn+uy*An)/vtp^2
-    # + (q+ux)*(-i*vtp*Bn0+uy*An0)*kz*zeta/vtz.
-    p21 = (
-        q
-        * (n_omega + inputs.kx * inputs.drift_x - 1j * inputs.collision_frequency)
-        * (-1j * inputs.vt_perp * inputs.Bn + inputs.drift_y * inputs.An)
-        / vt_perp2
-        + q_plus_ux
-        / inputs.vt_parallel
-        * (-1j * inputs.vt_perp * inputs.Bn0 + inputs.drift_y * inputs.An0)
-        * inputs.kz
-        * pole
-    )
-
-    # p22 maps Ey -> Jy. It combines y-drift coupling, gyrotropic Cn response,
-    # collisional damping, and the zero-ring Cn0/Bn0 correction:
-    # uy*nOmega*(-i*vtp*Bn+uy*An)/vtp^2
-    # + uy*(-i*vtp*Bn0+uy*An0)*kz*zeta/vtz
-    # + (nOmega-i*nu)*(Cn+i*uy*Bn/vtp)
-    # + vtp*(vtp*Cn0+i*uy*Bn0)*kz*zeta/vtz.
-    p22 = (
-        inputs.drift_y
-        * n_omega
-        * (-1j * inputs.vt_perp * inputs.Bn + inputs.drift_y * inputs.An)
-        / vt_perp2
-        + inputs.drift_y
-        * (-1j * inputs.vt_perp * inputs.Bn0 + inputs.drift_y * inputs.An0)
-        / inputs.vt_parallel
-        * inputs.kz
-        * pole
-        + (n_omega - 1j * inputs.collision_frequency)
-        * (inputs.Cn + 1j * inputs.drift_y * inputs.Bn / inputs.vt_perp)
-        + inputs.vt_perp
-        / inputs.vt_parallel
-        * (inputs.vt_perp * inputs.Cn0 + 1j * inputs.drift_y * inputs.Bn0)
-        * inputs.kz
-        * pole
-    )
-
-    # p13 maps Ez -> Jx. It couples x current to parallel velocity through
-    # zeta*vtz+uz:
-    # (q+ux)*[nOmega*(zeta*vtz+uz)*An/vtp^2
-    # + An0*(kz*zeta^2 + (kz*uz-i*nu)*zeta/vtz)].
-    p13 = q_plus_ux * (
-        n_omega * (pole * inputs.vt_parallel + inputs.drift_z) * inputs.An / vt_perp2
-        + inputs.An0
-        * (
-            inputs.kz * pole**2
-            + (inputs.kz * inputs.drift_z - 1j * inputs.collision_frequency)
-            / inputs.vt_parallel
-            * pole
-        )
-    )
-
-    # p31 maps Ex -> Jz. It is the parallel-current counterpart to p13:
-    # q*(nOmega+kx*ux-i*nu)*(zeta*vtz+uz)*An/vtp^2
-    # + An0*(q+ux)*(zeta+uz/vtz)*kz*zeta.
-    p31 = (
-        q
-        * (n_omega + inputs.kx * inputs.drift_x - 1j * inputs.collision_frequency)
-        * (pole * inputs.vt_parallel + inputs.drift_z)
-        * inputs.An
-        / vt_perp2
-        + inputs.An0 * q_plus_ux * (pole + inputs.drift_z / inputs.vt_parallel) * inputs.kz * pole
-    )
-
-    # p23 maps Ez -> Jy. It combines gyrotropic y response with parallel
-    # streaming:
-    # (uy*An-i*vtp*Bn)*(zeta*vtz+uz)*nOmega/vtp^2
-    # + (uy*An0-i*vtp*Bn0)*(kz*zeta+(kz*uz-i*nu)/vtz)*zeta.
-    p23 = (inputs.drift_y * inputs.An - 1j * inputs.vt_perp * inputs.Bn) * (
-        pole * inputs.vt_parallel + inputs.drift_z
-    ) * n_omega / vt_perp2 + (inputs.drift_y * inputs.An0 - 1j * inputs.vt_perp * inputs.Bn0) * (
-        inputs.kz * pole
-        + (inputs.kz * inputs.drift_z - 1j * inputs.collision_frequency) / inputs.vt_parallel
-    ) * pole
-
-    # p32 maps Ey -> Jz. The first two terms are y-drift coupling to parallel
-    # streaming; the final term is the Bn/Bn0 gyrotropic correction:
-    # uy*(nOmega*An*zeta*vtz/vtp^2 + An0*kz*zeta^2)
-    # + uy*uz*(nOmega*An/vtp^2 + An0*kz*zeta/vtz)
-    # + i*((nOmega-i*nu)*Bn*vtz/vtp + Bn0*kz*vtp*zeta)*(zeta+uz/vtz).
-    p32 = (
-        inputs.drift_y
-        * (
-            n_omega * inputs.An * pole * inputs.vt_parallel / vt_perp2
-            + inputs.An0 * inputs.kz * pole**2
-        )
-        + inputs.drift_y
-        * inputs.drift_z
-        * (n_omega * inputs.An / vt_perp2 + inputs.An0 * inputs.kz * pole / inputs.vt_parallel)
-        + 1j
-        * (
-            (n_omega - 1j * inputs.collision_frequency)
-            * inputs.Bn
-            * inputs.vt_parallel
-            / inputs.vt_perp
-            + inputs.Bn0 * inputs.kz * inputs.vt_perp * pole
-        )
-        * (pole + inputs.drift_z / inputs.vt_parallel)
-    )
-
-    # p33 maps Ez -> Jz. It is the parallel response:
-    # [nOmega*(vtz^2*zeta+vtz*uz)*An/vtp^2
-    # + An0*zeta*(zeta*kz*vtz + kz*uz - i*nu)]*(zeta+uz/vtz).
-    p33 = (
-        n_omega
-        * (inputs.vt_parallel**2 * pole + inputs.vt_parallel * inputs.drift_z)
-        * inputs.An
-        / vt_perp2
-        + inputs.An0
-        * pole
-        * (
-            pole * inputs.kz * inputs.vt_parallel
-            + (inputs.kz * inputs.drift_z - 1j * inputs.collision_frequency)
-        )
-    ) * (pole + inputs.drift_z / inputs.vt_parallel)
-
     return PoleTensor(
-        p11=p11,
-        p12=p12,
-        p13=p13,
-        p21=p21,
-        p22=p22,
-        p23=p23,
-        p31=p31,
-        p32=p32,
-        p33=p33,
+        *magnetized_pole_tensor_values(
+            inputs.n,
+            inputs.wcs,
+            inputs.kx,
+            inputs.kz,
+            inputs.vt_perp,
+            inputs.vt_parallel,
+            inputs.drift_x,
+            inputs.drift_y,
+            inputs.drift_z,
+            inputs.collision_frequency,
+            inputs.pole,
+            inputs.An,
+            inputs.Bn,
+            inputs.Cn,
+            inputs.An0,
+            inputs.Bn0,
+            inputs.Cn0,
+        )
     )
+
+
+def unmagnetized_pole_tensor_values(
+    kx: ArrayScalar,
+    kz: ArrayScalar,
+    k: ArrayScalar,
+    kv2: ArrayScalar,
+    kv: ArrayScalar,
+    vt_perp: ArrayScalar,
+    vt_parallel: ArrayScalar,
+    drift_x: ArrayScalar,
+    drift_y: ArrayScalar,
+    drift_z: ArrayScalar,
+    collision_frequency: ArrayScalar,
+    pole: ArrayScalar,
+    temperature_ratio: ArrayScalar,
+) -> PoleTensorValueTuple:
+    """Return p11..p33 for one unmagnetized EM3D pole contribution."""
+    zeta = pole
+    zeta2 = zeta**2
+    zeta3 = zeta**3
+    k2 = k**2
+    kx2 = kx**2
+    kz2 = kz**2
+    vtp2 = vt_perp**2
+    vtz2 = vt_parallel**2
+    anisotropy = temperature_ratio - 1.0
+
+    p11 = (
+        -1j
+        * collision_frequency
+        * ((kx * vt_perp) ** 2 * zeta2 + kx * drift_x * kv * zeta + 0.5 * (kz * vt_parallel) ** 2)
+        / kv2
+        + (k * kx * vtp2) ** 2 / kv**3 * zeta3
+        + 2.0 * k2 * kx * vtp2 / kv2 * drift_x * zeta2
+        + (
+            0.5 * vtp2 * k2 * kz2 * vtz2 / kv**3
+            + k2 * drift_x**2 / kv
+            + anisotropy * kx2 * kz2 * vt_perp**4 / kv**3
+        )
+        * zeta
+        + anisotropy * kx * kz2 / kv2 * vtp2 * drift_x
+    )
+    p12 = (
+        drift_y
+        * (
+            k2 * kx * vtp2 * zeta2
+            + k2 * drift_x * kv * zeta
+            + 0.5 * anisotropy * kx * kz2 * vtp2
+        )
+        / kv2
+    )
+    p21 = (
+        drift_y
+        * (
+            -1j * collision_frequency * kx * kv * zeta
+            + k2 * kx * vtp2 * zeta2
+            + k2 * drift_x * kv * zeta
+            + 0.5 * anisotropy * kx * kz2 * vtp2
+        )
+        / kv2
+    )
+    p22 = -0.5 * 1j * collision_frequency + (0.5 * vtp2 + drift_y**2) * k2 / kv * zeta
+    p13 = (
+        -1j
+        * collision_frequency
+        * kz
+        * (kx * vtp2 * zeta2 + drift_x * kv * zeta - 0.5 * kx * vtp2)
+        / kv2
+        + k2 * kx * kz * vtz2 * vtp2 / kv**3 * zeta3
+        + k2 * (kx * vtp2 * drift_z + kz * vtz2 * drift_x) / kv2 * zeta2
+        + (
+            k2 * drift_x * drift_z * kv2
+            - 0.5 * k2 * kx * kz * vtz2 * vtp2
+            - 0.5 * anisotropy * (kx2 * vtp2 - kz2 * vtz2) * kx * kz * vtp2
+        )
+        / kv**3
+        * zeta
+        + 0.5 * anisotropy * kx * kz * vtp2 * (kz * drift_z - kx * drift_x) / kv2
+    )
+    p31 = (
+        -1j
+        * collision_frequency
+        * kx
+        * (kz * vtz2 * zeta2 + drift_z * kv * zeta - 0.5 * kz * vtz2)
+        / kv2
+        + k2 * kx * kz * vtz2 * vtp2 / kv**3 * zeta3
+        + k2 * (kx * vtp2 * drift_z + kz * vtz2 * drift_x) / kv2 * zeta2
+        + (
+            k2 * drift_x * drift_z * kv2
+            - 0.5 * k2 * kx * kz * vtz2 * vtp2
+            - 0.5 * anisotropy * (kx2 * vtp2 - kz2 * vtz2) * kx * kz * vtp2
+        )
+        / kv**3
+        * zeta
+        + 0.5 * anisotropy * kx * kz * vtp2 * (kz * drift_z - kx * drift_x) / kv2
+    )
+    p23 = (
+        drift_y
+        * (
+            -1j * collision_frequency * kz / kv * zeta
+            + k2 * kz * vtz2 * zeta2
+            + k2 * drift_z * kv * zeta
+            - 0.5 * anisotropy * kx2 * kz * vtp2
+        )
+        / kv2
+    )
+    p32 = (
+        drift_y
+        * (
+            k2 * kz * vtz2 * zeta2
+            + k2 * drift_z * kv * zeta
+            - 0.5 * anisotropy * kx2 * kz * vtp2
+        )
+        / kv2
+    )
+    p33 = (
+        -1j
+        * collision_frequency
+        * (kz2 * vtz2 * zeta2 + kz * drift_z * kv * zeta + 0.5 * kx2 * vtp2)
+        / kv2
+        + k2 * kz2 * vt_parallel**4 / kv**3 * zeta3
+        + 2.0 * k2 * kz * vtz2 * drift_z / kv2 * zeta2
+        + (
+            k2 * drift_z**2 * kv2
+            + 0.5 * k2 * kx2 * vtz2 * vtp2
+            - anisotropy * kx2 * kz2 * vtz2 * vtp2
+        )
+        / kv**3
+        * zeta
+        - anisotropy * kx2 * kz * vtp2 * drift_z / kv2
+    )
+
+    return (p11, p12, p13, p21, p22, p23, p31, p32, p33)
 
 
 def unmagnetized_pole_tensor(inputs: UnmagnetizedPoleInputs) -> PoleTensor:
@@ -897,189 +1001,22 @@ def unmagnetized_pole_tensor(inputs: UnmagnetizedPoleInputs) -> PoleTensor:
     Reference:
         MATLAB ``bo_em3d_matrix.m`` unmagnetized-species p11snj..p33snj block.
     """
-    zeta = inputs.pole
-    zeta2 = zeta**2
-    zeta3 = zeta**3
-    k2 = inputs.k**2
-    kx2 = inputs.kx**2
-    kz2 = inputs.kz**2
-    vtp2 = inputs.vt_perp**2
-    vtz2 = inputs.vt_parallel**2
-    anisotropy = inputs.temperature_ratio - 1.0
-
-    # p11 maps Ex -> Jx. It contains collisional damping, cubic/linear J-pole
-    # terms in zeta, x-drift coupling, and the anisotropic temperature
-    # correction (lambda-1)*kx*kz^2*vtp^2*ux/kv^2.
-    p11 = (
-        -1j
-        * inputs.collision_frequency
-        * (
-            (inputs.kx * inputs.vt_perp) ** 2 * zeta2
-            + inputs.kx * inputs.drift_x * inputs.kv * zeta
-            + 0.5 * (inputs.kz * inputs.vt_parallel) ** 2
-        )
-        / inputs.kv2
-        + (inputs.k * inputs.kx * vtp2) ** 2 / inputs.kv**3 * zeta3
-        + 2.0 * k2 * inputs.kx * vtp2 / inputs.kv2 * inputs.drift_x * zeta2
-        + (
-            0.5 * vtp2 * k2 * kz2 * vtz2 / inputs.kv**3
-            + k2 * inputs.drift_x**2 / inputs.kv
-            + anisotropy * kx2 * kz2 * inputs.vt_perp**4 / inputs.kv**3
-        )
-        * zeta
-        + anisotropy * inputs.kx * kz2 / inputs.kv2 * vtp2 * inputs.drift_x
-    )
-
-    # p12 maps Ey -> Jx. Formula:
-    # uy*(k^2*kx*vtp^2*zeta^2 + k^2*ux*kv*zeta
-    # + 0.5*(lambda-1)*kx*kz^2*vtp^2)/kv^2.
-    p12 = (
-        inputs.drift_y
-        * (
-            k2 * inputs.kx * vtp2 * zeta2
-            + k2 * inputs.drift_x * inputs.kv * zeta
-            + 0.5 * anisotropy * inputs.kx * kz2 * vtp2
-        )
-        / inputs.kv2
-    )
-
-    # p21 maps Ex -> Jy. It is p12 plus a collisional term:
-    # uy*(-i*nu*kx*kv*zeta + k^2*kx*vtp^2*zeta^2
-    # + k^2*ux*kv*zeta + 0.5*(lambda-1)*kx*kz^2*vtp^2)/kv^2.
-    p21 = (
-        inputs.drift_y
-        * (
-            -1j * inputs.collision_frequency * inputs.kx * inputs.kv * zeta
-            + k2 * inputs.kx * vtp2 * zeta2
-            + k2 * inputs.drift_x * inputs.kv * zeta
-            + 0.5 * anisotropy * inputs.kx * kz2 * vtp2
-        )
-        / inputs.kv2
-    )
-
-    # p22 maps Ey -> Jy. Formula:
-    # -0.5*i*nu + (0.5*vtp^2 + uy^2)*k^2*zeta/kv.
-    p22 = (
-        -0.5 * 1j * inputs.collision_frequency
-        + (0.5 * vtp2 + inputs.drift_y**2) * k2 / inputs.kv * zeta
-    )
-
-    # p13 maps Ez -> Jx. It couples x current to parallel electric response:
-    # collisional kz term + cubic zeta thermal term + drift cross term
-    # + anisotropic temperature correction.
-    p13 = (
-        -1j
-        * inputs.collision_frequency
-        * inputs.kz
-        * (inputs.kx * vtp2 * zeta2 + inputs.drift_x * inputs.kv * zeta - 0.5 * inputs.kx * vtp2)
-        / inputs.kv2
-        + k2 * inputs.kx * inputs.kz * vtz2 * vtp2 / inputs.kv**3 * zeta3
-        + k2
-        * (inputs.kx * vtp2 * inputs.drift_z + inputs.kz * vtz2 * inputs.drift_x)
-        / inputs.kv2
-        * zeta2
-        + (
-            k2 * inputs.drift_x * inputs.drift_z * inputs.kv2
-            - 0.5 * k2 * inputs.kx * inputs.kz * vtz2 * vtp2
-            - 0.5 * anisotropy * (kx2 * vtp2 - kz2 * vtz2) * inputs.kx * inputs.kz * vtp2
-        )
-        / inputs.kv**3
-        * zeta
-        + 0.5
-        * anisotropy
-        * inputs.kx
-        * inputs.kz
-        * vtp2
-        * (inputs.kz * inputs.drift_z - inputs.kx * inputs.drift_x)
-        / inputs.kv2
-    )
-
-    # p31 maps Ex -> Jz. It shares p13's non-collisional terms but uses the
-    # z-current collisional factor:
-    # -i*nu*kx*(kz*vtz^2*zeta^2 + uz*kv*zeta - 0.5*kz*vtz^2)/kv^2.
-    p31 = (
-        -1j
-        * inputs.collision_frequency
-        * inputs.kx
-        * (inputs.kz * vtz2 * zeta2 + inputs.drift_z * inputs.kv * zeta - 0.5 * inputs.kz * vtz2)
-        / inputs.kv2
-        + k2 * inputs.kx * inputs.kz * vtz2 * vtp2 / inputs.kv**3 * zeta3
-        + k2
-        * (inputs.kx * vtp2 * inputs.drift_z + inputs.kz * vtz2 * inputs.drift_x)
-        / inputs.kv2
-        * zeta2
-        + (
-            k2 * inputs.drift_x * inputs.drift_z * inputs.kv2
-            - 0.5 * k2 * inputs.kx * inputs.kz * vtz2 * vtp2
-            - 0.5 * anisotropy * (kx2 * vtp2 - kz2 * vtz2) * inputs.kx * inputs.kz * vtp2
-        )
-        / inputs.kv**3
-        * zeta
-        + 0.5
-        * anisotropy
-        * inputs.kx
-        * inputs.kz
-        * vtp2
-        * (inputs.kz * inputs.drift_z - inputs.kx * inputs.drift_x)
-        / inputs.kv2
-    )
-
-    # p23 maps Ez -> Jy. Formula:
-    # uy*(-i*nu*kz*zeta/kv + k^2*kz*vtz^2*zeta^2
-    # + k^2*uz*kv*zeta - 0.5*(lambda-1)*kx^2*kz*vtp^2)/kv^2.
-    p23 = (
-        inputs.drift_y
-        * (
-            -1j * inputs.collision_frequency * inputs.kz / inputs.kv * zeta
-            + k2 * inputs.kz * vtz2 * zeta2
-            + k2 * inputs.drift_z * inputs.kv * zeta
-            - 0.5 * anisotropy * kx2 * inputs.kz * vtp2
-        )
-        / inputs.kv2
-    )
-
-    # p32 maps Ey -> Jz. It is p23 without the collisional contribution:
-    # uy*(k^2*kz*vtz^2*zeta^2 + k^2*uz*kv*zeta
-    # - 0.5*(lambda-1)*kx^2*kz*vtp^2)/kv^2.
-    p32 = (
-        inputs.drift_y
-        * (
-            k2 * inputs.kz * vtz2 * zeta2
-            + k2 * inputs.drift_z * inputs.kv * zeta
-            - 0.5 * anisotropy * kx2 * inputs.kz * vtp2
-        )
-        / inputs.kv2
-    )
-
-    # p33 maps Ez -> Jz. It contains parallel collisional damping, cubic zeta
-    # thermal response, z-drift coupling, and anisotropic temperature correction.
-    p33 = (
-        -1j
-        * inputs.collision_frequency
-        * (kz2 * vtz2 * zeta2 + inputs.kz * inputs.drift_z * inputs.kv * zeta + 0.5 * kx2 * vtp2)
-        / inputs.kv2
-        + k2 * kz2 * inputs.vt_parallel**4 / inputs.kv**3 * zeta3
-        + 2.0 * k2 * inputs.kz * vtz2 * inputs.drift_z / inputs.kv2 * zeta2
-        + (
-            k2 * inputs.drift_z**2 * inputs.kv2
-            + 0.5 * k2 * kx2 * vtz2 * vtp2
-            - anisotropy * kx2 * kz2 * vtz2 * vtp2
-        )
-        / inputs.kv**3
-        * zeta
-        - anisotropy * kx2 * inputs.kz * vtp2 * inputs.drift_z / inputs.kv2
-    )
-
     return PoleTensor(
-        p11=p11,
-        p12=p12,
-        p13=p13,
-        p21=p21,
-        p22=p22,
-        p23=p23,
-        p31=p31,
-        p32=p32,
-        p33=p33,
+        *unmagnetized_pole_tensor_values(
+            inputs.kx,
+            inputs.kz,
+            inputs.k,
+            inputs.kv2,
+            inputs.kv,
+            inputs.vt_perp,
+            inputs.vt_parallel,
+            inputs.drift_x,
+            inputs.drift_y,
+            inputs.drift_z,
+            inputs.collision_frequency,
+            inputs.pole,
+            inputs.temperature_ratio,
+        )
     )
 
 
@@ -1150,8 +1087,8 @@ def build_em3d_matrix_with_backend(
     backend: EM3DBackend,
     J: int = 8,
     N_default: int = 3,
-    iem: int = 1,
-    imethod: int = 1,
+    formulation: EM3DFormulation = "full_em",
+    assembly_method: EM3DAssemblyMethod = "magnetized_correction",
 ) -> tuple:
     """Build the EM3D sparse matrix using shared control flow.
 
@@ -1259,7 +1196,7 @@ def build_em3d_matrix_with_backend(
                         ring_drift,
                     )
                     coefficient_cache[(branch_index, n)] = coeffs
-                    if imethod == 1:
+                    if assembly_method == "magnetized_correction":
                         _add_magnetized_method_one_correction(
                             species_response,
                             s,
@@ -1340,7 +1277,7 @@ def build_em3d_matrix_with_backend(
     _add_species_diagonal_terms(
         species_response,
         species_data,
-        imethod,
+        assembly_method,
         unmagnetized_species,
     )
 
@@ -1360,7 +1297,7 @@ def build_em3d_matrix_with_backend(
     )
 
     mass_matrix = None
-    if iem == 2:
+    if formulation == "darwin":
         mass_matrix = _build_darwin_mass_matrix(matrix_size, field_offset, kx, kz, k_np)
 
     return csr_matrix(matrix), mass_matrix
@@ -1461,10 +1398,10 @@ def _to_pole_tensor(raw, backend: EM3DBackend) -> PoleTensor:
 def _add_species_diagonal_terms(
     species_response: ResponseTensorArrays,
     species_data,
-    imethod: int,
+    assembly_method: EM3DAssemblyMethod,
     unmagnetized_species: list[int],
 ) -> None:
-    if imethod == 0:
+    if assembly_method == "full_diagonal":
         species_indices = range(len(species_data))
     else:
         species_indices = unmagnetized_species
@@ -1525,7 +1462,7 @@ def _set_response_block(matrix, rows, cols, tensor: PoleTensor) -> None:
 def _build_darwin_mass_matrix(
     matrix_size: int, field_offset: int, kx: float, kz: float, k: complex
 ):
-    mass_matrix = speye(matrix_size, format="lil")
+    mass_matrix = lil_matrix(speye(matrix_size, format="lil"))
     mass_matrix[field_offset, field_offset] += kx**2 / k**2 - 1.0
     mass_matrix[field_offset + 2, field_offset] += kx * kz / k**2
     mass_matrix[field_offset, field_offset + 2] += kx * kz / k**2
@@ -1540,8 +1477,8 @@ def build_em3d_matrix(
     plasma,
     J: int = 8,
     N_default: int = 3,
-    iem: int = 1,
-    imethod: int = 1,
+    formulation: EM3DFormulation = "full_em",
+    assembly_method: EM3DAssemblyMethod = "magnetized_correction",
 ) -> tuple:
     """Build the EM3D/Darwin sparse matrix using the NumPy backend."""
     return build_em3d_matrix_with_backend(
@@ -1551,6 +1488,6 @@ def build_em3d_matrix(
         backend=NumpyEM3DBackend(),
         J=J,
         N_default=N_default,
-        iem=iem,
-        imethod=imethod,
+        formulation=formulation,
+        assembly_method=assembly_method,
     )

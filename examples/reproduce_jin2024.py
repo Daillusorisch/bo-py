@@ -71,10 +71,16 @@ def build_table1_config(
     return SimulationConfig(
         B0=B0_T,
         species=_build_table1_species(enforce_neutrality),
-        solver=SolverConfig(model="em3d", backend=backend, harmonics=3, j_poles=8, method=1),
+        solver=SolverConfig(
+            model="em3d",
+            backend=backend,
+            harmonics=3,
+            j_poles=8,
+            assembly_method="magnetized_correction",
+        ),
         scan=ScanConfig(
-            parameter_a=1,
-            parameter_b=1,
+            axis_a="wavenumber",
+            axis_b="wavenumber",
             a_range=(0.03, 0.50, 0.024736842105263157),
             b_range=(0.0, 0.0, 1.0),
         ),
@@ -185,7 +191,7 @@ def _find_growing_mode(
     plasma,
     J: int,
     N: int,
-    imethod: int,
+    assembly_method: str,
     backend: str = "numpy",
 ) -> tuple[float, float]:
     """Return the real frequency and growth rate of the growing low-frequency mode.
@@ -221,8 +227,8 @@ def _find_growing_mode(
         plasma,
         J=J,
         N_default=N,
-        iem=1,
-        imethod=imethod,
+        formulation="full_em",
+        assembly_method=assembly_method,
     )
 
     try:
@@ -256,7 +262,7 @@ def compute_dispersion(
     theta_deg,
     J=8,
     N=3,
-    imethod=1,
+    assembly_method="magnetized_correction",
     backend: str = "numpy",
 ):
     """Compute the growing mode dispersion at a fixed wave normal angle.
@@ -294,7 +300,7 @@ def compute_dispersion(
             plasma,
             J,
             N,
-            imethod,
+            assembly_method,
             backend=backend,
         )
     return omega_r, omega_i
@@ -310,7 +316,7 @@ def main() -> None:
     B0 = 6.5e-9
     theta_deg = 30.0
     harmonics = 3
-    imethod = 1
+    assembly_method = "magnetized_correction"
     plasma, omega_cp, k_n = build_table1_plasma(B0)
 
     print("\nConfiguration:")
@@ -340,7 +346,7 @@ def main() -> None:
         theta_deg,
         J=8,
         N=harmonics,
-        imethod=imethod,
+        assembly_method=assembly_method,
     )
     wr_n = omega_r / omega_cp
     wi_n = omega_i / omega_cp

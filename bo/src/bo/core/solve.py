@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from bo.core.public_models import SimulationConfig, SolverConfig
 from bo.core.runtime import RuntimeConfig, runtime_config
+from bo.core.semantics import em3d_formulation_for_model
 from bo.solvers.em3d import build_em3d_matrix
 from bo.solvers.es3d import build_es3d_matrix
 from bo.solvers.fluid import build_fluid_matrix
@@ -77,17 +78,17 @@ def build_solver_matrix(
     kz: float,
 ) -> tuple:
     """Build the solver matrix for one runtime mode from typed plasma."""
-    if sim.model_id in (1, 2):
+    if sim.model in ("em3d", "darwin"):
         return build_em3d_matrix(
             kx,
             kz,
             plasma,
             J=sim.j_poles,
             N_default=sim.harmonics,
-            iem=sim.model_id,
-            imethod=sim.method,
+            formulation=em3d_formulation_for_model(sim.model),
+            assembly_method=sim.assembly_method,
         )
-    if sim.model_id == 0:
+    if sim.model == "es3d":
         return build_es3d_matrix(
             kx,
             kz,
@@ -95,7 +96,7 @@ def build_solver_matrix(
             J=sim.j_poles,
             N_default=sim.harmonics,
         )
-    if sim.model_id == 3:
+    if sim.model == "fluid":
         return build_fluid_matrix(
             kx,
             kz,
@@ -104,4 +105,4 @@ def build_solver_matrix(
             sim.gamma_parallel,
             sim.gamma_perp,
         )
-    raise ValueError(f"Unknown model_id={sim.model_id}")
+    raise ValueError(f"Unknown solver model: {sim.model}")

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from bo.core.public_models import SimulationConfig
+from bo.core.semantics import BackendName, EM3DAssemblyMethod, ScanAxis, SolverModel
 
 
 @dataclass(frozen=True)
@@ -17,13 +18,9 @@ class RuntimeConfig:
         internal boundaries.
 
     Formula:
-        ``model_id`` follows the existing BO solver branch encoding:
+        ``model`` names the solver branch directly.
 
-            0 = ES3D, 1 = EM3D, 2 = Darwin, 3 = fluid.
-
-        Scan parameter codes keep the current mapping:
-
-            1 = |k|/kn, 2 = theta, 3 = kz/kn, 4 = kx/kn.
+        Scan axes are named directly.
 
     Units:
         Scan ranges are normalized by the supplied normalization constants.
@@ -35,17 +32,17 @@ class RuntimeConfig:
         verified backend while the public API stays typed and Pythonic.
     """
 
-    model_id: int
-    backend: str
+    model: SolverModel
+    backend: BackendName
     sparse_mode: int
     B0: float
     savepath: str
     harmonics: int
     j_poles: int
-    method: int
+    assembly_method: EM3DAssemblyMethod
     initial_guess: complex
-    parameter_a: int
-    parameter_b: int
+    axis_a: ScanAxis
+    axis_b: ScanAxis
     log_a: bool
     log_b: bool
     a_range: tuple[float, float, float]
@@ -58,17 +55,17 @@ class RuntimeConfig:
 def runtime_config(config: SimulationConfig) -> RuntimeConfig:
     """Create backend runtime controls from public simulation config."""
     return RuntimeConfig(
-        model_id=config.solver.model_id(),
+        model=config.solver.model,
         backend=config.solver.backend,
         sparse_mode=config.sparse_mode,
         B0=config.B0,
         savepath=config.savepath,
         harmonics=config.solver.harmonics,
         j_poles=config.solver.j_poles,
-        method=config.solver.method,
+        assembly_method=config.solver.assembly_method,
         initial_guess=config.initial_guess,
-        parameter_a=config.scan.parameter_a,
-        parameter_b=config.scan.parameter_b,
+        axis_a=config.scan.axis_a,
+        axis_b=config.scan.axis_b,
         log_a=config.scan.log_a,
         log_b=config.scan.log_b,
         a_range=config.scan.a_range,

@@ -10,6 +10,11 @@ import tomllib
 from pathlib import Path
 
 from bo.core.public_models import ScanConfig, SimulationConfig, SolverConfig, Species
+from bo.core.semantics import (
+    normalize_em3d_assembly_method,
+    scan_axis_from_legacy_id,
+    solver_model_from_legacy_id,
+)
 
 
 def parse_bo_in(text: str) -> list[Species]:
@@ -60,7 +65,8 @@ def load_species_from_file(filepath: str) -> list[Species]:
     text = path.read_text()
     return parse_bo_in(text)
 
-def load_simulation_config(toml_path: str):
+
+def load_simulation_config(toml_path: str) -> SimulationConfig:
     """Load a TOML/bo.in configuration into the public simulation structure.
 
     Role:
@@ -104,17 +110,15 @@ def load_simulation_config(toml_path: str):
         B0=sim_data.get("B0", 0.0),
         species=tuple(species),
         solver=SolverConfig(
-            model={0: "es3d", 1: "em3d", 2: "darwin", 3: "fluid"}[
-                sim_data.get("iem", 1)
-            ],
+            model=solver_model_from_legacy_id(sim_data.get("iem", 1)),
             backend="numpy",
             harmonics=sim_data.get("N", 3),
             j_poles=sim_data.get("J", 8),
-            method=sim_data.get("imethod", 1),
+            assembly_method=normalize_em3d_assembly_method(sim_data.get("imethod", 1)),
         ),
         scan=ScanConfig(
-            parameter_a=sim_data.get("ipa", 1),
-            parameter_b=sim_data.get("ipb", 1),
+            axis_a=scan_axis_from_legacy_id(sim_data.get("ipa", 1)),
+            axis_b=scan_axis_from_legacy_id(sim_data.get("ipb", 1)),
             a_range=pa_range,
             b_range=pb_range,
             log_a=sim_data.get("iloga", False),
@@ -124,12 +128,10 @@ def load_simulation_config(toml_path: str):
         savepath=sim_data.get("savepath", "./output/"),
         munit=munit_val,
         units=units,
-        normalization_mode=normalization_data.get(
-            "mode", sim_data.get("norm_mode", "default")
+        normalization_mode=normalization_data.get("mode", sim_data.get("norm_mode", "default")),
+        ion_species_indices=tuple(
+            normalization_data.get("ion_species_indices", sim_data.get("ion_species_indices")) or ()
         ),
-        ion_species_indices=tuple(normalization_data.get(
-            "ion_species_indices", sim_data.get("ion_species_indices")
-        ) or ()),
         sparse_mode=sim_data.get("sp", 0),
         initial_guess=initial_guess,
         gamma_parallel=sim_data.get("gamma0_para", 1.0),

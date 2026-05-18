@@ -113,7 +113,6 @@ def extract_polarization(
     *,
     J: int = 8,
     N_default: int = 1,
-    iem: int = 1,
 ) -> dict[str, float]:
     """Extract polarization features from the null space of M(omega_obs, k).
 
@@ -135,7 +134,6 @@ def extract_polarization(
         plasma,
         J=J,
         N_default=N_default,
-        iem=iem,
     )
     M_np = np.asarray(M)
 

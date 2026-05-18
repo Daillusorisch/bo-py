@@ -57,7 +57,14 @@ def test_jax_eigenvalues_match_numpy(coldplasma_setup):
     from bo.solvers.em3d import build_em3d_matrix
 
     matrix_np, _ = build_em3d_matrix(kx, kz, plasma, J=8, N_default=1)
-    matrix_jax, _ = build_sparse_em3d_matrix(kx, kz, plasma, J=8, N_default=1, imethod=1)
+    matrix_jax, _ = build_sparse_em3d_matrix(
+        kx,
+        kz,
+        plasma,
+        J=8,
+        N_default=1,
+        assembly_method="magnetized_correction",
+    )
 
     omega_np = np.linalg.eigvals(matrix_np.toarray())
     omega_jax = np.linalg.eigvals(matrix_jax.toarray())

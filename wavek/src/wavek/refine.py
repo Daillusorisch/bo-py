@@ -43,7 +43,6 @@ def refine_root(
     rtol: float = 1e-6,
     J: int = 8,
     N_default: int = 1,
-    iem: int = 1,
 ) -> RootSolution:
     """Refine a seed point using Adam with JAX analytic gradients.
 
@@ -59,7 +58,6 @@ def refine_root(
     plasma_ref = plasma
     J_local = J
     N_local = N_default
-    iem_local = iem
 
     def _loss_fn(k_arr: jnp.ndarray) -> jnp.ndarray:
         kpar = k_arr[0]
@@ -71,7 +69,6 @@ def refine_root(
             plasma_ref,
             J=J_local,
             N_default=N_local,
-            iem=iem_local,
         )
         w = eigval_by_matching(M, omega_re, omega_im)
         return jnp.abs(w - omega_obs) ** 2
@@ -135,7 +132,6 @@ def refine_root(
         plasma,
         J=J_local,
         N_default=N_local,
-        iem=iem_local,
     )
     w_final = eigval_by_matching(M_final, omega_re, omega_im)
     eig_residual = float(jnp.abs(w_final - omega_obs) ** 2)

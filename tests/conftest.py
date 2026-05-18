@@ -4,6 +4,7 @@ import os
 import numpy as np
 import pytest
 from bo.core.runtime import runtime_config
+from bo.core.semantics import em3d_formulation_for_model, solver_model_from_legacy_id
 from bo.eigensolve import EigenSolveOptions, ScipyEigenSolver
 from bo.public import EM3DModel, ES3DModel, FluidModel, SolverConfig, load_simulation_config
 
@@ -108,13 +109,13 @@ def solve_at_point(
     if kx < 1e-30:
         kx = 1e-30
 
-    iem = runtime_config(sim).model_id if iem_override is None else iem_override
+    selected_model = runtime_config(sim).model if iem_override is None else solver_model_from_legacy_id(iem_override)
 
     config = sim
-    if iem != runtime_config(config).model_id or backend != config.solver.backend:
-        config = _with_solver(config, iem=iem, backend=backend)
+    if selected_model != runtime_config(config).model or backend != config.solver.backend:
+        config = _with_solver(config, model=selected_model, backend=backend)
 
-    if backend == "jax" and iem in (1, 2):
+    if backend == "jax" and selected_model in ("em3d", "darwin"):
         from bo.backends.jax import build_sparse_em3d_matrix
 
         M, MB = build_sparse_em3d_matrix(
@@ -123,13 +124,13 @@ def solve_at_point(
             plasma,
             J=config.solver.j_poles,
             N_default=config.solver.harmonics,
-            iem=iem,
-            imethod=config.solver.method,
+            formulation=em3d_formulation_for_model(config.solver.model),
+            assembly_method=config.solver.assembly_method,
         )
         from bo.solvers.base import _solve_eigenvalues
 
         omega = _solve_eigenvalues(M, MB, runtime_config(config).sparse_mode, nw=min(M.shape[0], 100),
-                                   wg=0.0, iem=iem, NN=M.shape[0])
+                                   wg=0.0, model=config.solver.model, NN=M.shape[0])
     else:
         model = _model_for(config)
         result = ScipyEigenSolver(EigenSolveOptions(use_sparse=False)).solve(
@@ -139,8 +140,7 @@ def solve_at_point(
     return omega / wn
 
 
-def _with_solver(config, *, iem: int, backend: str):
-    model = {0: "es3d", 1: "em3d", 2: "darwin", 3: "fluid"}[iem]
+def _with_solver(config, *, model: str, backend: str):
     return type(config)(
         B0=config.B0,
         species=config.species,
@@ -149,7 +149,7 @@ def _with_solver(config, *, iem: int, backend: str):
             backend=backend,
             harmonics=config.solver.harmonics,
             j_poles=config.solver.j_poles,
-            method=config.solver.method,
+            assembly_method=config.solver.assembly_method,
         ),
         scan=config.scan,
         output_level=config.output_level,
@@ -357,7 +357,11 @@ def build_plasma_setup(config_path, norm_mode="default", ion_indices=None,
     """Load config and return typed plasma setup for verification tests."""
     config = load_simulation_config(config_path)
     if iem_override is not None:
-        config = _with_solver(config, iem=iem_override, backend=config.solver.backend)
+        config = _with_solver(
+            config,
+            model=solver_model_from_legacy_id(iem_override),
+            backend=config.solver.backend,
+        )
     if norm_mode != config.normalization_mode or ion_indices is not None:
         config = type(config)(
             B0=config.B0,

@@ -6,6 +6,8 @@ import os
 
 import numpy as np
 
+from bo.core.semantics import legacy_model_id
+
 
 def save_results(
     savepath: str,
@@ -34,8 +36,8 @@ def save_results(
         S = params.get("S", 1)
         J = params.get("J", 8)
         B0 = params.get("B0", 0.0)
-        iem = params.get("iem", 1)
-        if iem != 3:
+        model = params.get("model", "em3d")
+        if model != "fluid":
             filename = f"out_bo_S={S}_J={J}_N={params.get('N','?')}_B0={B0:.3g}.npz"
         else:
             filename = f"out_bo_S={S}_B0={B0:.3g}_fluid.npz"
@@ -65,12 +67,13 @@ def save_kwout_csv(
     npa, npb, npl = wws.shape
     S = sim_info.get("S", 1)
     J = sim_info.get("J", 8)
-    iem = sim_info.get("iem", 1)
+    model = sim_info.get("model", "em3d")
+    legacy_iem = legacy_model_id(model)
 
-    if iem != 3:
-        fname = f"bo_kwout_iem={iem}_S={S}_J={J}_N={sim_info.get('N','?')}.csv"
+    if model != "fluid":
+        fname = f"bo_kwout_iem={legacy_iem}_S={S}_J={J}_N={sim_info.get('N','?')}.csv"
     else:
-        fname = f"bo_kwout_iem={iem}_S={S}_fluid.csv"
+        fname = f"bo_kwout_iem={legacy_iem}_S={S}_fluid.csv"
 
     filepath = os.path.join(savepath, fname)
     with open(filepath, "w") as f:

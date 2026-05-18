@@ -39,8 +39,8 @@ def test_jin2024_numpy_backend_matches_matlab_export():
         plasma,
         J=8,
         N_default=3,
-        iem=1,
-        imethod=1,
+        formulation="full_em",
+        assembly_method="magnetized_correction",
     )
     omega = _solve_eigenvalues(
         matrix,
@@ -48,7 +48,7 @@ def test_jin2024_numpy_backend_matches_matlab_export():
         0,
         nw=min(matrix.shape[0], 100),
         wg=0.0,
-        iem=1,
+        model="em3d",
         NN=matrix.shape[0],
     )
     mask = (np.abs(omega.real) < 3.0) & (omega.imag > 1e-10)
@@ -85,8 +85,8 @@ def test_jin2024_jax_backend_matches_matlab_export():
         plasma,
         J=8,
         N_default=3,
-        iem=1,
-        imethod=1,
+        formulation="full_em",
+        assembly_method="magnetized_correction",
     )
     omega = _solve_eigenvalues(
         matrix,
@@ -94,7 +94,7 @@ def test_jin2024_jax_backend_matches_matlab_export():
         0,
         nw=min(matrix.shape[0], 100),
         wg=0.0,
-        iem=1,
+        model="em3d",
         NN=matrix.shape[0],
     )
     mask = (np.abs(omega.real) < 3.0) & (omega.imag > 1e-10)

@@ -10,6 +10,7 @@ from bo.backends.jax_em3d_math import (
     an_bn_cn,
     integral_harmonic_coefficients_as_jax,
 )
+from bo.core.semantics import EM3DAssemblyMethod, EM3DFormulation
 from bo.solvers.em3d import (
     build_em3d_matrix_with_backend,
     magnetized_pole_tensor,
@@ -48,8 +49,8 @@ def build_sparse_em3d_matrix(
     plasma,
     J=8,
     N_default=3,
-    iem=1,
-    imethod=1,
+    formulation: EM3DFormulation = "full_em",
+    assembly_method: EM3DAssemblyMethod = "magnetized_correction",
 ):
     """Build a SciPy sparse EM3D matrix with JAX-backed scalar formulas."""
     return build_em3d_matrix_with_backend(
@@ -59,6 +60,6 @@ def build_sparse_em3d_matrix(
         backend=JaxSparseEM3DBackend(),
         J=J,
         N_default=N_default,
-        iem=iem,
-        imethod=imethod,
+        formulation=formulation,
+        assembly_method=assembly_method,
     )

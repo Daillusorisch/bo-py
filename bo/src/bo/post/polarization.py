@@ -7,6 +7,8 @@ mirroring MATLAB bo_kernel.m lines 145-365.
 
 import numpy as np
 
+from bo.core.semantics import SolverModel
+
 
 def compute_polarization(
     V: np.ndarray,
@@ -16,7 +18,7 @@ def compute_polarization(
     Ns_list: np.ndarray,
     J: int,
     S: int,
-    iem: int,
+    model: SolverModel,
     SNJ1: int,
     SNJ3: int,
     ids0: np.ndarray,
@@ -32,7 +34,7 @@ def compute_polarization(
         Ns_list: Number of harmonic terms per species.
         J: J-pole order.
         S: Number of species.
-        iem: Solver mode.
+        model: Solver model.
         SNJ1: SNJ + S.
         SNJ3: 3 * SNJ1.
         ids0, ids1: Species index range arrays.
@@ -117,7 +119,7 @@ def compute_polarization(
     dJsy = np.zeros(S, dtype=complex)
     dJsz = np.zeros(S, dtype=complex)
 
-    if iem in (1, 2):
+    if model in ("em3d", "darwin"):
         # Kinetic EM: compute dJs from eigenvector
         for s in range(S):
             ind_start = int(ids0[s])
@@ -156,7 +158,7 @@ def compute_polarization(
             dvsy[s] = (dJsy[s] - withdn * tmps * vdsy_si) / (qs_SI * ns0)
             dvsz[s] = (dJsz[s] - withdn * tmps * vdsz_si) / (qs_SI * ns0)
 
-    elif iem == 3:
+    elif model == "fluid":
         # Fluid: dns, dvs directly from eigenvector
         for s in range(S):
             dns[s] = dV[4 * s]

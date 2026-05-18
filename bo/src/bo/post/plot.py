@@ -9,6 +9,8 @@ import os
 import matplotlib.pyplot as plt
 import numpy as np
 
+from bo.core.semantics import legacy_model_id
+
 PLOT_COLORS = np.array([
     [0.0, 1.0, 0.0],   # green
     [1.0, 0.0, 0.0],   # red
@@ -167,13 +169,14 @@ def _save_kw_all(wwn, pa, pb, savepath, sim_info, grid_info):
     npa, npb, nw = wwn.shape
     S = sim_info.get("S", 1)
     J = sim_info.get("J", 8)
-    iem = sim_info.get("iem", 1)
+    model = sim_info.get("model", "em3d")
+    legacy_iem = legacy_model_id(model)
     nkwall = min(nw, 4 * S + 6)
 
-    if iem != 3:
-        fname = f"bo_kw_all_iem={iem}_S={S}_J={J}_N={sim_info.get('N','?')}.txt"
+    if model != "fluid":
+        fname = f"bo_kw_all_iem={legacy_iem}_S={S}_J={J}_N={sim_info.get('N','?')}.txt"
     else:
-        fname = f"bo_kw_all_iem={iem}_S={S}_fluid.txt"
+        fname = f"bo_kw_all_iem={legacy_iem}_S={S}_fluid.txt"
 
     filepath = os.path.join(savepath, fname)
     with open(filepath, "w") as f:
@@ -195,12 +198,13 @@ def _save_kwout(wws, pa, pb, savepath, sim_info):
     npl = wws.shape[2]
     S = sim_info.get("S", 1)
     J = sim_info.get("J", 8)
-    iem = sim_info.get("iem", 1)
+    model = sim_info.get("model", "em3d")
+    legacy_iem = legacy_model_id(model)
 
-    if iem != 3:
-        fname = f"bo_kwout_iem={iem}_S={S}_J={J}_N={sim_info.get('N','?')}.txt"
+    if model != "fluid":
+        fname = f"bo_kwout_iem={legacy_iem}_S={S}_J={J}_N={sim_info.get('N','?')}.txt"
     else:
-        fname = f"bo_kwout_iem={iem}_S={S}_fluid.txt"
+        fname = f"bo_kwout_iem={legacy_iem}_S={S}_fluid.txt"
 
     filepath = os.path.join(savepath, fname)
     with open(filepath, "w") as f:

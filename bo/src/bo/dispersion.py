@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from bo.backends.numpy import NumpyBackend
 from bo.core.public_models import SimulationConfig
 from bo.core.runtime import runtime_config
+from bo.core.semantics import EM3DAssemblyMethod, EM3DFormulation, em3d_formulation_for_model
 from bo.core.solve import build_solver_matrix
 from bo.core.wave import WaveVector
 
@@ -95,7 +96,19 @@ class EM3DModel(_BaseModel):
             ``bo.solvers.em3d.build_em3d_matrix`` and the JAX backend matrix
             builder exposed from ``bo.backends.jax``.
         """
-        if sim.model_id in (1, 2) and sim.backend == "jax":
+        if sim.model in ("em3d", "darwin") and sim.backend == "jax" and getattr(self.options, "dense", False):
+            from bo.backends.jax import make_dense_em3d_operator
+
+            return make_dense_em3d_operator(
+                k.kx,
+                k.kz,
+                plasma,
+                J=sim.j_poles,
+                N_default=sim.harmonics,
+                assembly_method=sim.assembly_method,
+                formulation=em3d_formulation_for_model(sim.model),
+            )
+        if sim.model in ("em3d", "darwin") and sim.backend == "jax":
             from bo.backends.jax import build_sparse_em3d_matrix
 
             return build_sparse_em3d_matrix(
@@ -104,8 +117,8 @@ class EM3DModel(_BaseModel):
                 plasma,
                 J=sim.j_poles,
                 N_default=sim.harmonics,
-                iem=sim.model_id,
-                imethod=sim.method,
+                formulation=em3d_formulation_for_model(sim.model),
+                assembly_method=sim.assembly_method,
             )
         return super()._build_matrix(sim, plasma, k)
 
@@ -128,8 +141,8 @@ class EM3DOptions:
 
     j_poles: int = 8
     harmonics: int = 3
-    method: int = 1
-    formulation: str = "full_em"
+    assembly_method: EM3DAssemblyMethod = "magnetized_correction"
+    formulation: EM3DFormulation = "full_em"
     dense: bool = False
 
 
@@ -157,7 +170,7 @@ def _config_from_derived_plasma(derived, *, model: str, backend: str, options) -
         backend=backend,
         harmonics=getattr(options, "harmonics", 3),
         j_poles=getattr(options, "j_poles", 8),
-        method=getattr(options, "method", 1),
+        assembly_method=getattr(options, "assembly_method", "magnetized_correction"),
     )
     return SimulationConfig(
         B0=derived.B0,

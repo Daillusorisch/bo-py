@@ -35,7 +35,6 @@ def scan_grid(
     theta_range: tuple[float, float] = (1e-6, 179.999),
     J: int = 8,
     N_default: int = 1,
-    iem: int = 1,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[SeedPoint]]:
     """Scan log-polar grid for eigenmode matches to omega_obs.
 
@@ -73,7 +72,6 @@ def scan_grid(
                 plasma,
                 J=J,
                 N_default=N_default,
-                iem=iem,
             )
             w = eigval_by_matching(M, omega_re, omega_im)
             scores[i, j] = float(jnp.abs(w - omega_obs) ** 2)

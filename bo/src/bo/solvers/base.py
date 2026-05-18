@@ -12,6 +12,7 @@ from scipy.linalg import eig as dense_eig
 from scipy.sparse.linalg import eigs as sparse_eigs
 
 from bo.core.runtime import RuntimeConfig
+from bo.core.semantics import ScanAxis, SolverModel
 
 
 def build_scan_grid(sim: RuntimeConfig) -> dict:
@@ -26,7 +27,7 @@ def build_scan_grid(sim: RuntimeConfig) -> dict:
     npa = round((pa2 - pa1) / dpa) + 1
     pa = pa1 + np.arange(npa) * dpa
 
-    if sim.parameter_a == sim.parameter_b:
+    if sim.axis_a == sim.axis_b:
         # 1D scan of pa
         npb = 1
         pb = np.array([pa[0]])
@@ -59,13 +60,12 @@ def param_to_kxz(par: np.ndarray, sim: RuntimeConfig, kn: float) -> tuple:
         (kx, kz, k, theta) all in SI units.
     """
     k_norm = abs(par[0]) * kn
-    theta_deg = par[1]
-
-    if sim.parameter_a > 2 and sim.parameter_b > 2:
-        kz = par[2] * kn
-        kx = par[3] * kn
+    axis_values = _scan_axis_values(par, sim)
+    if sim.axis_a in ("kz", "kx") and sim.axis_b in ("kz", "kx"):
+        kz = axis_values["kz"] * kn
+        kx = axis_values["kx"] * kn
     else:
-        theta_rad = theta_deg * np.pi / 180.0
+        theta_rad = axis_values["theta"] * np.pi / 180.0
         kz = np.cos(theta_rad) * k_norm
         kx = np.sin(theta_rad) * k_norm
 
@@ -73,6 +73,16 @@ def param_to_kxz(par: np.ndarray, sim: RuntimeConfig, kn: float) -> tuple:
     theta = np.angle(kz + 1j * kx) * 180.0 / np.pi
 
     return kx, kz, k, theta
+
+
+def _scan_axis_values(par: np.ndarray, sim: RuntimeConfig) -> dict[ScanAxis, float]:
+    del sim
+    return {
+        "wavenumber": par[0],
+        "theta": par[1],
+        "kz": par[2],
+        "kx": par[3],
+    }
 
 
 def sweep_parameters(
@@ -120,15 +130,15 @@ def sweep_parameters(
         for jpb in range(npb):
             # Determine parameter values
             if sim.log_a:
-                par[sim.parameter_a - 1] = 10.0 ** pa[jpa]
+                _set_scan_axis_value(par, sim.axis_a, 10.0 ** pa[jpa])
             else:
-                par[sim.parameter_a - 1] = pa[jpa]
+                _set_scan_axis_value(par, sim.axis_a, pa[jpa])
 
-            if sim.parameter_a != sim.parameter_b:
+            if sim.axis_a != sim.axis_b:
                 if sim.log_b:
-                    par[sim.parameter_b - 1] = 10.0 ** pb[jpb]
+                    _set_scan_axis_value(par, sim.axis_b, 10.0 ** pb[jpb])
                 else:
-                    par[sim.parameter_b - 1] = pb[jpb]
+                    _set_scan_axis_value(par, sim.axis_b, pb[jpb])
 
             # Convert to physical coordinates
             kx, kz, k, theta = param_to_kxz(par, sim, kn)
@@ -141,7 +151,7 @@ def sweep_parameters(
             M, MB = build_matrix_fn(kx, kz)
 
             # Solve eigenvalues
-            omega = _solve_eigenvalues(M, MB, sim.sparse_mode, nw, wg, sim.model_id, NN)
+            omega = _solve_eigenvalues(M, MB, sim.sparse_mode, nw, wg, sim.model, NN)
 
             # Sort by growth rate (descending imaginary part)
             idx = np.argsort(-omega.imag)
@@ -168,7 +178,20 @@ def sweep_parameters(
     }
 
 
-def _solve_eigenvalues(M, MB, sp: int, nw: int, wg: complex, iem: int, NN: int):
+def _set_scan_axis_value(par: np.ndarray, axis: ScanAxis, value: float) -> None:
+    index = {"wavenumber": 0, "theta": 1, "kz": 2, "kx": 3}[axis]
+    par[index] = value
+
+
+def _solve_eigenvalues(
+    M,
+    MB,
+    sp: int,
+    nw: int,
+    wg: complex,
+    model: SolverModel,
+    NN: int,
+):
     """Solve the eigenvalue problem λX = MX or λ MB X = MX.
 
     Args:
@@ -177,7 +200,7 @@ def _solve_eigenvalues(M, MB, sp: int, nw: int, wg: complex, iem: int, NN: int):
         sp: 0=all(dense), 1=sparse(nw around wg), 2=sparse(one per wg).
         nw: Number of eigenvalues.
         wg: Initial guess frequency (rad/s).
-        iem: Solver mode (2 for Darwin).
+        model: Solver model name.
         NN: Matrix dimension.
 
     Returns:
@@ -186,7 +209,7 @@ def _solve_eigenvalues(M, MB, sp: int, nw: int, wg: complex, iem: int, NN: int):
     if sp == 0:
         # All eigenvalues (dense)
         M_dense = M.toarray() if hasattr(M, "toarray") else M
-        if iem == 2 and MB is not None:
+        if model == "darwin" and MB is not None:
             MB_dense = MB.toarray() if hasattr(MB, "toarray") else MB
             # Use eig(MB, M) → 1/eigenvalue to handle singular MB
             mu = dense_eig(MB_dense, M_dense)[0]
@@ -201,7 +224,7 @@ def _solve_eigenvalues(M, MB, sp: int, nw: int, wg: complex, iem: int, NN: int):
         k = min(nw, NN - 2)
         if k < 1:
             k = 1
-        if iem == 2:
+        if model == "darwin":
             omega, _ = sparse_eigs(M, M=MB, k=k, sigma=wg * 0.999)
         else:
             omega, _ = sparse_eigs(M, k=k, sigma=wg * 0.999)
@@ -213,14 +236,14 @@ def _solve_eigenvalues(M, MB, sp: int, nw: int, wg: complex, iem: int, NN: int):
             results = []
             for w in wg:
                 k = 1
-                if iem == 2:
+                if model == "darwin":
                     om, _ = sparse_eigs(M, M=MB, k=k, sigma=w * 0.999)
                 else:
                     om, _ = sparse_eigs(M, k=k, sigma=w * 0.999)
                 results.append(om[0])
             return np.array(results)
         else:
-            if iem == 2:
+            if model == "darwin":
                 om, _ = sparse_eigs(M, M=MB, k=1, sigma=wg * 0.999)
             else:
                 om, _ = sparse_eigs(M, k=1, sigma=wg * 0.999)

@@ -12,6 +12,7 @@ import numpy as np
 from bo.config.io import load_simulation_config
 from bo.core.public_models import SimulationConfig
 from bo.core.runtime import runtime_config
+from bo.core.semantics import legacy_model_id
 from bo.core.solve import build_solver_matrix
 from bo.post.plot import plot_all
 from bo.solvers.base import build_scan_grid, sweep_parameters
@@ -50,20 +51,21 @@ def run_simulation(config: str | SimulationConfig) -> dict:
     print(f"wn = {wn:.4e} rad/s, kn = {kn:.4e} 1/m")
 
     # --- Mode selection ---
-    iem = sim.model_id
-    print(f"iem = {iem}", end="")
-    if iem == 1:
+    model = sim.model
+    legacy_iem = legacy_model_id(model)
+    print(f"model = {model}", end="")
+    if model == "em3d":
         print(", electromagnetic KINETIC run")
-    elif iem == 2:
+    elif model == "darwin":
         print(", Darwin (magnetoinductive) run")
-    elif iem == 0:
+    elif model == "es3d":
         print(", electrostatic KINETIC run")
-    elif iem == 3:
+    elif model == "fluid":
         print(", electromagnetic FLUID run")
     else:
-        raise ValueError(f"Unknown iem={iem}")
+        raise ValueError(f"Unknown solver model={model}")
 
-    if iem != 3:
+    if model != "fluid":
         print(f"N = {sim.harmonics}, J = {sim.j_poles}")
 
     print(f"S = {S}, B0 = {sim.B0:.3g} T")
@@ -83,7 +85,7 @@ def run_simulation(config: str | SimulationConfig) -> dict:
     print(f"Scan: npa={npa}, npb={npb}")
 
     # --- Determine matrix dimensions ---
-    if iem != 3:
+    if model != "fluid":
         unmagnetized = [s for s in range(S) if not species[s].magnetized]
         Ns = np.zeros(S, dtype=int)
         Nss = np.zeros(S, dtype=int)
@@ -99,12 +101,12 @@ def run_simulation(config: str | SimulationConfig) -> dict:
         SNJ = 0
         SNJ1 = 0
 
-    if iem in (1, 2):
+    if model in ("em3d", "darwin"):
         SNJ3 = 3 * SNJ1
         NN = SNJ3 + 6
-    elif iem == 0:
+    elif model == "es3d":
         NN = SNJ + 1
-    elif iem == 3:
+    elif model == "fluid":
         NN = 4 * S + 6
     else:
         NN = 1
@@ -132,7 +134,7 @@ def run_simulation(config: str | SimulationConfig) -> dict:
         "S": S,
         "N": sim.harmonics,
         "J": sim.j_poles,
-        "iem": iem,
+        "model": model,
         "betasz": species[0].beta_parallel if S > 0 else 0,
         "betasp": species[0].beta_perp if S > 0 else 0,
         "runtime": time.time() - t_start,
@@ -144,7 +146,7 @@ def run_simulation(config: str | SimulationConfig) -> dict:
     theta_val = results["theta"][0, 0]
     iem_str = ""
     if sim.B0 != 0:
-        iem_str = f"_iem={iem}"
+        iem_str = f"_iem={legacy_iem}"
     drift0 = config.species[0].drift_parallel if S > 0 else 0
     figstr = (
         f"S={S}_theta={theta_val:.4g}_{iem_str}_npa={npa}_npb={npb}_"

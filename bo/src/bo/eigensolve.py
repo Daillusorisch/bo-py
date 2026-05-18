@@ -82,7 +82,7 @@ class ScipyEigenSolver:
             sp,
             nw,
             wg,
-            sim.model_id,
+            sim.model,
             nn,
         )
         return EigenResult(omega=omega, operator=operator)
@@ -129,9 +129,14 @@ class JaxDenseEigenSolver:
     """Dense JAX eigensolver facade for differentiable EM3D matrices."""
 
     def solve(self, operator: DispersionOperator) -> EigenResult:
-        from bo.backends.jax import diffable_eigvals_dense
+        from bo.backends.jax import diffable_eigvals_dense, eigvals_dense_generalized
 
-        return EigenResult(omega=np.asarray(diffable_eigvals_dense(operator.matrix)), operator=operator)
+        if operator.mass_matrix is not None:
+            omega = np.asarray(eigvals_dense_generalized(operator.matrix, operator.mass_matrix))
+            omega = omega[np.isfinite(omega)]
+        else:
+            omega = np.asarray(diffable_eigvals_dense(operator.matrix))
+        return EigenResult(omega=omega, operator=operator)
 
 
 def _register_public_submodules() -> None:

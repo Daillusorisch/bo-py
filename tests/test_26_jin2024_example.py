@@ -27,7 +27,7 @@ def test_jin2024_dispersion_smoke_is_finite_and_growing():
         theta_deg=25.0,
         J=8,
         N=1,
-        imethod=1,
+        assembly_method="magnetized_correction",
     )
 
     wr_n = omega_r / wn
