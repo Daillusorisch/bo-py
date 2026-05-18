@@ -30,16 +30,12 @@ jax.config.update("jax_enable_x64", True)
 def diffable_eigvals_dense(M_dense):
     """Compute eigenvalues of dense matrix M, sorted by imag descending.
 
-    Forward pass uses scipy.linalg.eig (on numpy-converted M).
-    Backward pass uses implicit function theorem for gradients.
+    Forward pass stays on the active JAX device. The custom JVP uses the
+    implicit eigenvalue formula with SciPy-computed left/right eigenvectors.
     """
-    from scipy.linalg import eig as scipy_eig
-    M_np = onp.array(M_dense)
-    w, VL, VR = scipy_eig(M_np, left=True, right=True)
-    # Sort by imaginary part (descending) for consistent ordering
-    idx = onp.argsort(-w.imag)
-    w = w[idx]
-    return jnp.array(w)
+    w = jnp.linalg.eigvals(M_dense)
+    idx = jnp.argsort(-w.imag)
+    return w[idx]
 
 
 @diffable_eigvals_dense.defjvp
@@ -51,6 +47,10 @@ def _diffable_eigvals_jvp(primals, tangents):
     from scipy.linalg import eig as scipy_eig
     M_np = onp.array(M)
     w, VL, VR = scipy_eig(M_np, left=True, right=True)
+    idx = onp.argsort(-w.imag)
+    w = w[idx]
+    VL = VL[:, idx]
+    VR = VR[:, idx]
 
     # Compute JVP for each eigenvalue
     dw_list = []

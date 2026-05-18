@@ -44,6 +44,21 @@ def test_jvp_matches_fd_identity(setup):
     assert abs(dw_jvp - dw_fd) < 1e-8
 
 
+def test_diffable_eigvals_forward_stays_on_jax_device(setup):
+    """Forward eigenvalue computation should not force SciPy/NumPy CPU conversion."""
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
+    plasma, kn = setup
+    from bo.backends.jax import diffable_eigvals_dense, make_dense_em3d_matrix
+
+    matrix = make_dense_em3d_matrix(1e-30, 0.01 * kn, plasma, J=8, N_default=1)
+    omega = diffable_eigvals_dense(matrix)
+    omega.block_until_ready()
+
+    assert omega.devices() == matrix.devices()
+
+
 def test_bessel_gradient_jax():
     """JAX Bessel I_n gradient must match analytical I_n'."""
     import jax
