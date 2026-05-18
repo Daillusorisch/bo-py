@@ -1,0 +1,11 @@
+[package]
+name = "bo-faer-gevd"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dyn-stack = "0.13"
+faer = { git = "https://github.com/sarah-quinones/faer-rs", rev = "618b567f508604ae08f99460a9404a1a8b2b75ea" }
+ndarray = "0.16"
+ndarray-npy = "0.9"
+num-complex = "0.4"

@@ -9,3 +9,5 @@ dist/
 .ipynb_checkpoints/
 output/
 .worktrees/
+qz_lab/cases/
+qz_lab/faer_gevd/target/
