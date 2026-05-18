@@ -10,7 +10,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-gpu = ["jax>=0.4"]
+gpu = [
+    "jax[cuda13]>=0.4; sys_platform == 'linux'",
+    "jax>=0.4; sys_platform != 'linux'",
+]
 test = ["pytest>=8.0", "pytest-cov>=4.0"]
 dev = ["ipython", "ruff"]
 
