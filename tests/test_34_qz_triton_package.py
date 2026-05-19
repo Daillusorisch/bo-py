@@ -9,6 +9,7 @@ from qz_triton.reference import (
     apply_col_rotation,
     apply_row_rotation,
     generalized_hessenberg_active,
+    hessenberg_to_qz_active_eigvals,
 )
 from qz_triton.runtime import triton_available
 
@@ -68,6 +69,67 @@ def test_generalized_hessenberg_active_enforces_structure():
     assert np.linalg.norm(np.tril(t, -1)) <= 1e-10 * max(1.0, np.linalg.norm(t))
 
 
+def test_reference_active_qz_eigvals_enforces_triangular_structure():
+    rng = np.random.default_rng(8)
+    h = np.triu(rng.normal(size=(7, 7)) + 1j * rng.normal(size=(7, 7)), k=-1)
+    t = np.triu(rng.normal(size=(7, 7)) + 1j * rng.normal(size=(7, 7)))
+
+    s, u, alpha, beta = hessenberg_to_qz_active_eigvals(h, t, ilo=0, ihi=6)
+
+    assert np.linalg.norm(np.tril(s, -1)) <= 1e-10 * max(1.0, np.linalg.norm(s))
+    assert np.linalg.norm(np.tril(u, -1)) <= 1e-10 * max(1.0, np.linalg.norm(u))
+    np.testing.assert_allclose(alpha, np.diag(s), rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(beta, np.diag(u), rtol=1e-12, atol=1e-12)
+
+
+def test_reference_active_qz_darwin_matches_lapack_spectrum():
+    from qz_triton.lapack import zhgeqz
+
+    case_dir = "qz_lab/cases/darwin_theta30_permuted"
+    h = np.load(f"{case_dir}/lapack_hess_a.npy")
+    t = np.load(f"{case_dir}/lapack_hess_b.npy")
+    ilo, ihi = np.loadtxt(f"{case_dir}/active_block.txt", dtype=int)
+
+    s, u, alpha, beta = hessenberg_to_qz_active_eigvals(h, t, ilo=int(ilo), ihi=int(ihi))
+    _, _, lapack_alpha, lapack_beta = zhgeqz(h, t, ilo=int(ilo), ihi=int(ihi))
+
+    assert np.linalg.norm(np.tril(s, -1)) <= 1e-10 * max(1.0, np.linalg.norm(s))
+    assert np.linalg.norm(np.tril(u, -1)) <= 1e-10 * max(1.0, np.linalg.norm(u))
+    assert np.count_nonzero(np.abs(beta) <= 1e-12) == np.count_nonzero(
+        np.abs(lapack_beta) <= 1e-12
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        omega = alpha / beta
+        lapack_omega = lapack_alpha / lapack_beta
+    finite = np.isfinite(omega) & np.isfinite(lapack_omega)
+    np.testing.assert_allclose(
+        np.sort_complex(omega[finite]),
+        np.sort_complex(lapack_omega[finite]),
+        rtol=1e-8,
+        atol=1e-5,
+    )
+
+
+def test_lapack_zhgeqz_oracle_matches_saved_darwin_fixture():
+    from qz_triton.lapack import zhgeqz
+
+    case_dir = "qz_lab/cases/darwin_theta30_permuted"
+    h = np.load(f"{case_dir}/lapack_hess_a.npy")
+    t = np.load(f"{case_dir}/lapack_hess_b.npy")
+    ilo, ihi = np.loadtxt(f"{case_dir}/active_block.txt", dtype=int)
+    expected_h = np.load(f"{case_dir}/lapack_zhgeqz_a.npy")
+    expected_t = np.load(f"{case_dir}/lapack_zhgeqz_b.npy")
+    expected_alpha = np.load(f"{case_dir}/lapack_zhgeqz_alpha.npy")
+    expected_beta = np.load(f"{case_dir}/lapack_zhgeqz_beta.npy")
+
+    actual_h, actual_t, actual_alpha, actual_beta = zhgeqz(h, t, ilo=int(ilo), ihi=int(ihi))
+
+    np.testing.assert_allclose(actual_h, expected_h, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(actual_t, expected_t, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(actual_alpha, expected_alpha, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(actual_beta, expected_beta, rtol=0.0, atol=0.0)
+
+
 @pytest.mark.skipif(not triton_available(), reason="requires Triton and CUDA")
 def test_triton_rotation_kernels_match_reference():
     from qz_triton.kernels import rotate_cols, rotate_rows
@@ -118,3 +180,76 @@ def test_triton_active_hessenberg_stage_matches_reference():
     actual = generalized_hessenberg_active_gpu(a, b, ilo=0, ihi=6)
     np.testing.assert_allclose(actual[0], expected[0], rtol=1e-12, atol=1e-12)
     np.testing.assert_allclose(actual[1], expected[1], rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.skipif(not triton_available(), reason="requires Triton and CUDA")
+def test_triton_active_hessenberg_darwin_fixture_has_valid_structure():
+    from qz_triton.active_hessenberg import generalized_hessenberg_active_gpu
+
+    a = np.load("qz_lab/cases/darwin_theta30_permuted/lapack_qr_a.npy")
+    b = np.load("qz_lab/cases/darwin_theta30_permuted/lapack_qr_b.npy")
+    ilo, ihi = np.loadtxt("qz_lab/cases/darwin_theta30_permuted/active_block.txt", dtype=int)
+
+    h, t = generalized_hessenberg_active_gpu(a, b, int(ilo), int(ihi))
+
+    assert np.isfinite(h).all()
+    assert np.isfinite(t).all()
+    assert np.linalg.norm(np.tril(h, -2)) <= 1e-10 * max(1.0, np.linalg.norm(h))
+    assert np.linalg.norm(np.tril(t, -1)) <= 1e-10 * max(1.0, np.linalg.norm(t))
+
+
+@pytest.mark.skipif(not triton_available(), reason="requires Triton and CUDA")
+def test_triton_active_qz_eigvals_matches_reference_small_case():
+    from qz_triton.active_qz import hessenberg_to_qz_active_eigvals_gpu
+
+    rng = np.random.default_rng(13)
+    h = np.triu(rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6)), k=-1)
+    t = np.triu(rng.normal(size=(6, 6)) + 1j * rng.normal(size=(6, 6)))
+    expected = hessenberg_to_qz_active_eigvals(h, t, ilo=0, ihi=5)
+
+    actual = hessenberg_to_qz_active_eigvals_gpu(h, t, ilo=0, ihi=5)
+
+    assert np.linalg.norm(np.tril(actual[0], -1)) <= 1e-10 * max(1.0, np.linalg.norm(actual[0]))
+    assert np.linalg.norm(np.tril(actual[1], -1)) <= 1e-10 * max(1.0, np.linalg.norm(actual[1]))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        actual_omega = actual[2] / actual[3]
+        expected_omega = expected[2] / expected[3]
+    finite = np.isfinite(actual_omega) & np.isfinite(expected_omega)
+    np.testing.assert_allclose(
+        np.sort_complex(actual_omega[finite]),
+        np.sort_complex(expected_omega[finite]),
+        rtol=1e-8,
+        atol=1e-8,
+    )
+
+
+@pytest.mark.skipif(not triton_available(), reason="requires Triton and CUDA")
+def test_triton_active_qz_darwin_fixture_matches_lapack_spectrum():
+    from qz_triton.active_qz import hessenberg_to_qz_active_eigvals_gpu
+
+    case_dir = "qz_lab/cases/darwin_theta30_permuted"
+    h = np.load(f"{case_dir}/lapack_hess_a.npy")
+    t = np.load(f"{case_dir}/lapack_hess_b.npy")
+    ilo, ihi = np.loadtxt(f"{case_dir}/active_block.txt", dtype=int)
+    lapack_alpha = np.load(f"{case_dir}/lapack_zhgeqz_alpha.npy")
+    lapack_beta = np.load(f"{case_dir}/lapack_zhgeqz_beta.npy")
+
+    s, u, alpha, beta = hessenberg_to_qz_active_eigvals_gpu(h, t, ilo=int(ilo), ihi=int(ihi))
+
+    assert np.isfinite(s).all()
+    assert np.isfinite(u).all()
+    assert np.linalg.norm(np.tril(s, -1)) <= 1e-8 * max(1.0, np.linalg.norm(s))
+    assert np.linalg.norm(np.tril(u, -1)) <= 1e-10 * max(1.0, np.linalg.norm(u))
+    assert np.count_nonzero(np.abs(beta) <= 1e-12) == np.count_nonzero(
+        np.abs(lapack_beta) <= 1e-12
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        omega = alpha / beta
+        lapack_omega = lapack_alpha / lapack_beta
+    finite = np.isfinite(omega) & np.isfinite(lapack_omega)
+    np.testing.assert_allclose(
+        np.sort_complex(omega[finite]),
+        np.sort_complex(lapack_omega[finite]),
+        rtol=1e-7,
+        atol=1e-4,
+    )

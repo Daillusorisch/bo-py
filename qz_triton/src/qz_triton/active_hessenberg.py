@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from qz_triton.kernels import (
+    active_hessenberg_fused_planes,
     lapack_lartg_coeffs,
     planes_to_numpy,
     rotate_cols_with_coeffs_planes,
@@ -25,7 +26,36 @@ def generalized_hessenberg_active_gpu(
     ilo: int,
     ihi: int,
 ) -> tuple[ComplexMatrix, ComplexMatrix]:
-    """Run the faer active-Hessenberg stage through JAX-Triton.
+    """Run the active-Hessenberg structural reduction through fused JAX-Triton.
+
+    For singular BO pencils, tiny intermediate entries can choose different
+    Givens phases than LAPACK/faer while still producing a valid Hessenberg /
+    triangular pencil.  Downstream validation should therefore check Schur
+    structure and eigenvalue residuals, not entrywise equality for pathological
+    active blocks.
+    """
+    a_np = np.array(a, dtype=np.complex128, order="C", copy=True)
+    b_np = np.array(b, dtype=np.complex128, order="C", copy=True)
+    _validate_inputs(a_np, b_np, ilo, ihi)
+    if ihi <= ilo + 1:
+        return a_np, b_np
+
+    require_triton()
+    a_real, a_imag = to_planes(a_np)
+    b_real, b_imag = to_planes(b_np)
+    a_real, a_imag, b_real, b_imag = active_hessenberg_fused_planes(
+        a_real, a_imag, b_real, b_imag, ilo=ilo, ihi=ihi
+    )
+    return planes_to_numpy(a_real, a_imag), planes_to_numpy(b_real, b_imag)
+
+
+def generalized_hessenberg_active_gpu_iterative(
+    a: ComplexMatrix,
+    b: ComplexMatrix,
+    ilo: int,
+    ihi: int,
+) -> tuple[ComplexMatrix, ComplexMatrix]:
+    """Debug fallback for the active-Hessenberg stage through small Triton calls.
 
     The loop order mirrors the local faer fork's
     ``generalized_hessenberg_lapack_active_c64``.  This function keeps matrix

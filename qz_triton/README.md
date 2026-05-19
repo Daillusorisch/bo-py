@@ -15,16 +15,27 @@ Current scope:
 - Functional rotation entry points for JAX real/imag planes, so BO can call the
   package from JAX code.
 - A NumPy reference for the active generalized-Hessenberg stage used before QZ.
+- A NumPy reference for the faer/LAPACK-active eigvals-only complex QZ loop.
+- A ctypes LAPACK `ZHGEQZ` oracle for validating the GPU QZ port against the
+  same active-block contract BO needs.
 - A GPU active-Hessenberg stage that keeps matrix planes in JAX device arrays
-  and dispatches JAX-Triton kernels.
+  and dispatches coarse fused JAX-Triton kernels.
+- A GPU eigvals-only active-QZ stage that returns Schur-like `(S, T)` and
+  homogeneous eigenvalue arrays `(alpha, beta)`.
 
-The full QZ iteration is not wired into BO yet.  The intended path is to replace
-the active-Hessenberg and active-QZ row/column update loops stage by stage, with
-CPU/faer/LAPACK comparisons kept in `qz_lab`.
+The eigvals-only QZ iteration is not wired into BO yet.  The GPU active-QZ path
+matches the LAPACK Darwin finite/infinite classification and finite spectrum;
+`qz_triton.lapack.zhgeqz` remains the authoritative oracle while Q/Z
+eigenvector accumulation is added later.
 
-The current active-Hessenberg GPU path is correctness-first: it dispatches one
-JAX-Triton call per scalar write or row/column rotation.  This aligns with the
-CPU reference on small active blocks, but it is too fine-grained for the full
-156-by-156 BO Darwin case.  The next implementation step is a fused
-active-Hessenberg kernel or a small set of persistent kernels that run the loop
-on device.
+The active-Hessenberg GPU path is structural: on the 156-by-156 BO Darwin case
+it produces finite Hessenberg/triangular output in a small number of fused
+JAX-Triton launches.  Pathological tiny Givens pivots can choose different
+phases than LAPACK/faer, so large singular pencils are validated by structure
+and eigenvalue residuals rather than entrywise equality of the intermediate
+Hessenberg matrices.
+
+On the saved 156-by-156 Darwin fixture, current GPU timings on the local CUDA
+runtime are roughly 1.5s for active-Hessenberg and 3.7s for active-QZ after
+compilation, with active-QZ finite-spectrum relative error around `1e-12`
+against LAPACK `ZHGEQZ`.

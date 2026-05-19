@@ -35,4 +35,5 @@ def require_triton():
         ) from exc
     if not any(device.platform == "gpu" for device in jax.devices()):  # pragma: no cover
         raise TritonUnavailableError("qz-triton GPU kernels require a JAX CUDA device")
+    jax.config.update("jax_enable_x64", True)
     return jax, jnp, jt, triton, tl
