@@ -16,15 +16,19 @@ Current scope:
   package from JAX code.
 - A NumPy reference for the active generalized-Hessenberg stage used before QZ.
 - A NumPy reference for the faer/LAPACK-active eigvals-only complex QZ loop.
+- LAPACK-compatible QR/generalized-Hessenberg setup stages for raw generalized
+  pencils.
 - A ctypes LAPACK `ZHGEQZ` oracle for validating the GPU QZ port against the
   same active-block contract BO needs.
 - A GPU active-Hessenberg stage that keeps matrix planes in JAX device arrays
   and dispatches coarse fused JAX-Triton kernels.
 - A GPU eigvals-only active-QZ stage that returns Schur-like `(S, T)` and
   homogeneous eigenvalue arrays `(alpha, beta)`.
+- A public generalized-eigvals API,
+  `generalized_eigvals_homogeneous_gpu(A, B)` / `generalized_eigvals_gpu(A, B)`,
+  which runs CPU LAPACK setup followed by the JAX-Triton QZ stage.
 
-The eigvals-only QZ iteration is not wired into BO yet.  The GPU active-QZ path
-matches the LAPACK Darwin finite/infinite classification and finite spectrum;
+The GPU active-QZ path matches the LAPACK Darwin finite/infinite classification and finite spectrum;
 `qz_triton.lapack.zhgeqz` remains the authoritative oracle while Q/Z
 eigenvector accumulation is added later.
 

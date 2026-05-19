@@ -126,15 +126,25 @@ class ModeMatcher:
 
 
 class JaxDenseEigenSolver:
-    """Dense JAX eigensolver facade for differentiable EM3D matrices."""
+    """Dense JAX eigensolver facade for EM3D/Darwin matrices."""
 
     def solve(self, operator: DispersionOperator) -> EigenResult:
-        from bo.backends.jax import diffable_eigvals_dense, eigvals_dense_generalized
-
         if operator.mass_matrix is not None:
-            omega = np.asarray(eigvals_dense_generalized(operator.matrix, operator.mass_matrix))
+            from qz_triton import generalized_eigvals_gpu, triton_available
+
+            # qz-triton currently provides eigvals only.  Keep differentiable
+            # generalized eigensolves on bo.backends.jax.eigvals_dense_generalized,
+            # whose custom JVP still needs SciPy's left/right eigenvectors.
+            if triton_available():
+                omega = generalized_eigvals_gpu(operator.matrix, operator.mass_matrix)
+            else:
+                from bo.backends.jax import eigvals_dense_generalized
+
+                omega = np.asarray(eigvals_dense_generalized(operator.matrix, operator.mass_matrix))
             omega = omega[np.isfinite(omega)]
         else:
+            from bo.backends.jax import diffable_eigvals_dense
+
             omega = np.asarray(diffable_eigvals_dense(operator.matrix))
         return EigenResult(omega=omega, operator=operator)
 

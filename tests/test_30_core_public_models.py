@@ -261,6 +261,74 @@ def test_solve_at_uses_jax_dense_eigensolver_for_darwin():
     assert np.isfinite(result.omega).all()
 
 
+def test_jax_dense_darwin_solver_uses_qz_triton(monkeypatch):
+    from bo.dispersion import DispersionOperator
+    from bo.eigensolve import JaxDenseEigenSolver
+
+    calls = {"qz": 0}
+
+    def fake_generalized_eigvals_gpu(matrix, mass_matrix):
+        calls["qz"] += 1
+        np.testing.assert_allclose(matrix, np.diag([2.0 + 0.0j, 3.0 + 0.0j]))
+        np.testing.assert_allclose(mass_matrix, np.eye(2, dtype=np.complex128))
+        return np.asarray([3.0 + 0.0j, np.inf + 0.0j], dtype=np.complex128)
+
+    monkeypatch.setattr(
+        "qz_triton.generalized_eigvals_gpu",
+        fake_generalized_eigvals_gpu,
+    )
+    monkeypatch.setattr("qz_triton.triton_available", lambda: True)
+    operator = DispersionOperator(
+        matrix=np.diag([2.0 + 0.0j, 3.0 + 0.0j]),
+        mass_matrix=np.eye(2, dtype=np.complex128),
+        model_name="darwin",
+        backend_name="jax",
+        config=SimulationConfig(
+            B0=1.0e-7,
+            species=(Species(1.0, 1.0, 1.0, 1.0, 1.0),),
+            output_level=0,
+        ),
+    )
+
+    result = JaxDenseEigenSolver().solve(operator)
+
+    assert calls["qz"] == 1
+    np.testing.assert_allclose(result.omega, np.asarray([3.0 + 0.0j]))
+
+
+def test_jax_dense_darwin_solver_falls_back_to_scipy_when_triton_unavailable(monkeypatch):
+    from bo.dispersion import DispersionOperator
+    from bo.eigensolve import JaxDenseEigenSolver
+
+    calls = {"qz": 0}
+
+    def fake_generalized_eigvals_gpu(matrix, mass_matrix):
+        calls["qz"] += 1
+        return np.asarray([99.0 + 0.0j], dtype=np.complex128)
+
+    monkeypatch.setattr("qz_triton.triton_available", lambda: False)
+    monkeypatch.setattr(
+        "qz_triton.generalized_eigvals_gpu",
+        fake_generalized_eigvals_gpu,
+    )
+    operator = DispersionOperator(
+        matrix=np.diag([2.0 + 0.0j, 3.0 + 0.0j]),
+        mass_matrix=np.eye(2, dtype=np.complex128),
+        model_name="darwin",
+        backend_name="jax",
+        config=SimulationConfig(
+            B0=1.0e-7,
+            species=(Species(1.0, 1.0, 1.0, 1.0, 1.0),),
+            output_level=0,
+        ),
+    )
+
+    result = JaxDenseEigenSolver().solve(operator)
+
+    assert calls["qz"] == 0
+    np.testing.assert_allclose(np.sort_complex(result.omega), np.asarray([2.0 + 0.0j, 3.0 + 0.0j]))
+
+
 def test_jax_dense_generalized_eigvals_have_custom_gradient():
     import jax
     import jax.numpy as jnp

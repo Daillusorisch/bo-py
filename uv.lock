@@ -51,6 +51,7 @@ source = { editable = "bo" }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "qz-triton" },
     { name = "scipy" },
 ]
 
@@ -77,6 +78,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.26" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8.0" },
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=4.0" },
+    { name = "qz-triton", editable = "qz_triton" },
     { name = "ruff", marker = "extra == 'dev'" },
     { name = "scipy", specifier = ">=1.12" },
 ]

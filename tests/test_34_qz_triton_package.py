@@ -12,6 +12,7 @@ from qz_triton.reference import (
     hessenberg_to_qz_active_eigvals,
 )
 from qz_triton.runtime import triton_available
+from scipy.linalg import eig as scipy_eig
 
 import qz_triton
 
@@ -128,6 +129,22 @@ def test_lapack_zhgeqz_oracle_matches_saved_darwin_fixture():
     np.testing.assert_allclose(actual_t, expected_t, rtol=0.0, atol=0.0)
     np.testing.assert_allclose(actual_alpha, expected_alpha, rtol=0.0, atol=0.0)
     np.testing.assert_allclose(actual_beta, expected_beta, rtol=0.0, atol=0.0)
+
+
+def test_lapack_generalized_hessenberg_setup_matches_saved_fixture():
+    from qz_triton.lapack import generalized_hessenberg_lapack
+
+    case_dir = "qz_lab/cases/darwin_theta30_permuted"
+    a = np.load(f"{case_dir}/A.npy")
+    b = np.load(f"{case_dir}/B.npy")
+    ilo, ihi = np.loadtxt(f"{case_dir}/active_block.txt", dtype=int)
+    expected_h = np.load(f"{case_dir}/lapack_hess_a.npy")
+    expected_t = np.load(f"{case_dir}/lapack_hess_b.npy")
+
+    h, t = generalized_hessenberg_lapack(a, b, ilo=int(ilo), ihi=int(ihi))
+
+    np.testing.assert_allclose(h, expected_h, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(t, expected_t, rtol=0.0, atol=0.0)
 
 
 @pytest.mark.skipif(not triton_available(), reason="requires Triton and CUDA")
@@ -250,6 +267,54 @@ def test_triton_active_qz_darwin_fixture_matches_lapack_spectrum():
     np.testing.assert_allclose(
         np.sort_complex(omega[finite]),
         np.sort_complex(lapack_omega[finite]),
+        rtol=1e-7,
+        atol=1e-4,
+    )
+
+
+@pytest.mark.skipif(not triton_available(), reason="requires Triton and CUDA")
+def test_triton_generalized_eigvals_matches_scipy_random_case():
+    from qz_triton.generalized import generalized_eigvals_gpu
+
+    rng = np.random.default_rng(21)
+    a = rng.normal(size=(7, 7)) + 1j * rng.normal(size=(7, 7))
+    b = rng.normal(size=(7, 7)) + 1j * rng.normal(size=(7, 7))
+
+    actual = generalized_eigvals_gpu(a, b)
+    expected = scipy_eig(a, b, left=False, right=False)
+
+    np.testing.assert_allclose(
+        np.sort_complex(actual[np.isfinite(actual)]),
+        np.sort_complex(expected[np.isfinite(expected)]),
+        rtol=1e-8,
+        atol=1e-8,
+    )
+
+
+@pytest.mark.skipif(not triton_available(), reason="requires Triton and CUDA")
+def test_triton_generalized_eigvals_darwin_fixture_matches_scipy():
+    from qz_triton.generalized import generalized_eigvals_homogeneous_gpu
+
+    case_dir = "qz_lab/cases/darwin_theta30_permuted"
+    a = np.load(f"{case_dir}/A.npy")
+    b = np.load(f"{case_dir}/B.npy")
+    ilo, ihi = np.loadtxt(f"{case_dir}/active_block.txt", dtype=int)
+    homogeneous = scipy_eig(a, b, left=False, right=False, homogeneous_eigvals=True)
+    expected_alpha = homogeneous[0]
+    expected_beta = homogeneous[1]
+
+    alpha, beta = generalized_eigvals_homogeneous_gpu(a, b, ilo=int(ilo), ihi=int(ihi))
+
+    assert np.count_nonzero(np.abs(beta) <= 1e-12) == np.count_nonzero(
+        np.abs(expected_beta) <= 1e-12
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        actual = alpha / beta
+        expected = expected_alpha / expected_beta
+    finite = np.isfinite(actual) & np.isfinite(expected)
+    np.testing.assert_allclose(
+        np.sort_complex(actual[finite]),
+        np.sort_complex(expected[finite]),
         rtol=1e-7,
         atol=1e-4,
     )
